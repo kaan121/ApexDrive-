@@ -2363,10 +2363,19 @@ async function openClubFile(p) {
 }
 const fileMeta = (p) => { try { return JSON.parse(p.meta || '{}'); } catch { return {}; } };
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
-// Parmakla yakınlaştırma: iki parmakla büyüt/küçült, büyükken sürükle. Büyütülmemişken dokunuşları üst bileşene bırakır.
-function ZoomImage({ uri, w, h, onZoom }) {
-  const st = useRef({ s: 1, x: 0, y: 0 }).current, g = useRef({ n: 0 }).current, P = useRef({}), [, bump] = useState(0);
-  P.current = { onZoom, w, h };
+// Parmakla yakınlaştırma: iki parmakla (parmakların olduğu noktaya) büyüt/küçült, çift dokunarak aç/kapat, büyükken sürükle.
+// onTap: tek dokunuş (çift dokunuştan ayırmak için 300 ms beklenir). onZoom: yakınlaşma durumu değişince (üst listenin kaymasını kapatmak için).
+function ZoomImage({ uri, w, h, onZoom, onTap }) {
+  const st = useRef({ s: 1, x: 0, y: 0 }).current, g = useRef({ n: 0, z: false, pinch: false, lastTap: 0 }).current, P = useRef({}), [, bump] = useState(0);
+  const ctr = useRef({ x: Dimensions.get('window').width / 2, y: Dimensions.get('window').height / 2 }); // resmin ekrandaki merkezi
+  P.current = { onZoom, onTap, w, h };
+  const set = (s1, x1, y1) => {
+    const s2 = Math.max(1, Math.min(5, s1)), mx = (P.current.w * (s2 - 1)) / 2, my = (P.current.h * (s2 - 1)) / 2;
+    st.s = s2; st.x = s2 === 1 ? 0 : Math.max(-mx, Math.min(mx, x1)); st.y = s2 === 1 ? 0 : Math.max(-my, Math.min(my, y1));
+    const z = s2 > 1.01 || g.pinch;
+    if (z !== g.z) { g.z = z; P.current.onZoom && P.current.onZoom(z); }
+    bump((v) => v + 1);
+  };
   const cen = (e) => {
     const t = e.nativeEvent.touches || [], n = t.length;
     if (!n) return null;
@@ -2374,24 +2383,47 @@ function ZoomImage({ uri, w, h, onZoom }) {
     return { x: x / n, y: y / n, n, d: n > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0 };
   };
   const base = (c) => { g.n = c.n; g.cx = c.x; g.cy = c.y; g.d = c.d; g.s = st.s; g.sx = st.x; g.sy = st.y; };
-  const end = () => { if (st.s < 1.02) { st.s = 1; st.x = 0; st.y = 0; bump((v) => v + 1); P.current.onZoom && P.current.onZoom(false); } };
+  const done = () => { g.pinch = false; if (st.s < 1.02) set(1, 0, 0); else set(st.s, st.x, st.y); };
   const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length > 1 || st.s > 1,
-    onMoveShouldSetPanResponder: (e) => e.nativeEvent.touches.length > 1 || st.s > 1,
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: (e) => { const c = cen(e); if (c) base(c); P.current.onZoom && P.current.onZoom(true); },
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => st.s <= 1.01 && !g.pinch, // büyütülmemişken üst liste (sayfa kaydırma) devralabilir
+    onPanResponderGrant: (e) => {
+      const c = cen(e);
+      if (!c) return;
+      g.moved = false; g.t0 = Date.now(); g.c0 = c; g.pinch = false; base(c);
+      if (c.n === 1 && st.s <= 1.01) ctr.current = { x: c.x - (e.nativeEvent.locationX - P.current.w / 2), y: c.y - (e.nativeEvent.locationY - P.current.h / 2) };
+    },
     onPanResponderMove: (e) => {
       const c = cen(e);
       if (!c) return;
       if (c.n !== g.n) base(c);
-      if (c.n > 1 && g.d > 0) st.s = Math.max(1, Math.min(5, g.s * (c.d / g.d)));
-      const mx = (P.current.w * (st.s - 1)) / 2, my = (P.current.h * (st.s - 1)) / 2;
-      st.x = Math.max(-mx, Math.min(mx, g.sx + (c.x - g.cx))); st.y = Math.max(-my, Math.min(my, g.sy + (c.y - g.cy)));
-      bump((v) => v + 1);
+      if (c.n > 1 || Math.hypot(c.x - g.c0.x, c.y - g.c0.y) > 10) g.moved = true;
+      if (c.n > 1 && g.d > 0) {
+        g.pinch = true;
+        const s = Math.max(1, Math.min(5, g.s * (c.d / g.d))), k = s / g.s;
+        set(s, c.x - ctr.current.x - k * (g.cx - ctr.current.x - g.sx), c.y - ctr.current.y - k * (g.cy - ctr.current.y - g.sy));
+      } else if (st.s > 1) {
+        set(st.s, g.sx + (c.x - g.cx), g.sy + (c.y - g.cy));
+      }
     },
-    onPanResponderRelease: end,
-    onPanResponderTerminate: end,
+    onPanResponderRelease: () => {
+      const tap = !g.moved && Date.now() - g.t0 < 300;
+      done();
+      if (!tap) return;
+      const now = Date.now();
+      if (now - g.lastTap < 300) { // çift dokunma: yakınlaş / uzaklaş
+        clearTimeout(g.tapT); g.lastTap = 0;
+        if (st.s > 1) set(1, 0, 0);
+        else set(2.5, (1 - 2.5) * (g.c0.x - ctr.current.x), (1 - 2.5) * (g.c0.y - ctr.current.y));
+      } else {
+        g.lastTap = now;
+        if (P.current.onTap && st.s <= 1.01) g.tapT = setTimeout(() => { g.lastTap = 0; P.current.onTap(); }, 300);
+      }
+    },
+    onPanResponderTerminate: done,
   })).current;
+  useEffect(() => () => clearTimeout(g.tapT), []);
   return (
     <View {...pan.panHandlers} style={{ width: w, height: h, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
       <Image source={{ uri }} style={{ width: w, height: h, transform: [{ translateX: st.x }, { translateY: st.y }, { scale: st.s }] }} resizeMode="contain" />
@@ -2484,7 +2516,7 @@ function ClubMedia({ club, onClose }) {
             </TouchableOpacity>
           ))}
         </ScrollView>
-        {big && <Modal visible transparent animationType="fade" onRequestClose={() => setBig(null)}><TouchableOpacity activeOpacity={1} style={[s.modalBg, { backgroundColor: '#000' }]} onPress={() => setBig(null)}><ZoomImage uri={big} w={Dimensions.get('window').width - 48} h={Dimensions.get('window').height * 0.8} /></TouchableOpacity></Modal>}
+        {big && <Modal visible transparent animationType="fade" onRequestClose={() => setBig(null)}><TouchableOpacity activeOpacity={1} style={[s.modalBg, { backgroundColor: '#000' }]} onPress={() => setBig(null)}><ZoomImage uri={big} w={Dimensions.get('window').width - 48} h={Dimensions.get('window').height * 0.8} onTap={() => setBig(null)} /></TouchableOpacity></Modal>}
       </SafeAreaView>
     </Modal>
   );
@@ -2999,7 +3031,7 @@ function ClubView({ club: club0, me, onBack }) {
       {stk && <StickerSheet onClose={() => setStk(false)} onPick={(r) => { setStk(false); send(r); }} />}
       {set && <ClubSettings club={club} me={me} mem={mem} setClub={setClub} bg={bg} setBg={setBg} onClose={() => setSet(false)} onChanged={load} onLeft={() => { setSet(false); onBack(); }} />}
       {evOpen && <EventsSheet club={club} me={me} staff={staff} evs={evs} reload={loadEvents} onClose={() => setEvOpen(false)} />}
-      {big && <Modal visible transparent animationType="fade" onRequestClose={() => setBig(null)}><TouchableOpacity activeOpacity={1} style={[s.modalBg, { backgroundColor: '#000' }]} onPress={() => setBig(null)}><ZoomImage uri={big} w={Dimensions.get('window').width - 48} h={Dimensions.get('window').height * 0.8} /></TouchableOpacity></Modal>}
+      {big && <Modal visible transparent animationType="fade" onRequestClose={() => setBig(null)}><TouchableOpacity activeOpacity={1} style={[s.modalBg, { backgroundColor: '#000' }]} onPress={() => setBig(null)}><ZoomImage uri={big} w={Dimensions.get('window').width - 48} h={Dimensions.get('window').height * 0.8} onTap={() => setBig(null)} /></TouchableOpacity></Modal>}
     </View>
   );
 }
