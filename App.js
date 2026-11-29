@@ -1361,7 +1361,7 @@ function MediaAddSheet({ regions, cur, recent, initKey, onPick, onClose }) {
   );
 }
 
-function PhotosView({ regions, cur, openAdd, delMedia }) {
+function PhotosView({ regions, cur, openAdd, addHere, delMedia }) {
   const [view, setView] = useState(null), [vid, setVid] = useState(null);
   const groups = placeGroups(regions, cur && cur.key).map((g) => ({ ...g, items: g.items.filter((r) => r.photos.length || r.videos.length) })).filter((g) => g.items.length), all = groups.flatMap((g) => g.items);
   const ask = (k, u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delMedia(k, u) }]);
@@ -1389,7 +1389,7 @@ function PhotosView({ regions, cur, openAdd, delMedia }) {
                       <Ionicons name="play-circle" size={40} color="#fff" /><Text style={{ position: 'absolute', left: 8, bottom: 6, color: '#fff', fontSize: 11, fontWeight: '700' }}>VİDEO</Text>
                     </TouchableOpacity>
                   ))}
-                  <TouchableOpacity style={[s.gph, { alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderRadius: 16 }]} onPress={() => openAdd(r.k)}><Ionicons name="add" size={32} color={C.accent} /></TouchableOpacity>
+                  <TouchableOpacity style={[s.gph, { alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderRadius: 16 }]} onPress={() => addHere(r.k, r.name)}><Ionicons name="add" size={32} color={C.accent} /></TouchableOpacity>
                 </View>
               </View>
             );
@@ -1420,7 +1420,7 @@ const inScope = (p, my, scope, me) => {
   if (!p.loc || !p.loc.c || !my || !my.c) return d <= 25;
   return scope === 'ilce' ? (!!p.loc.d && p.loc.d === my.d) || d <= 3 : p.loc.c === my.c || d <= 25;
 };
-function MapTab({ route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, delMedia, onPan }) {
+function MapTab({ route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan }) {
   const [me, setMe] = useState(null);
   const [seen, setSeen] = useState(false);
   const [mode, setMode] = useState('cells');
@@ -1486,7 +1486,7 @@ function MapTab({ route, cells, on, region, regions, name, profile, totalKm, pre
   return (
     <View style={s.map}>
       <LeafletMap style={s.map} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
-      {mode === 'photos' && <PhotosView regions={regions} cur={region} openAdd={openAdd} delMedia={delMedia} />}
+      {mode === 'photos' && <PhotosView regions={regions} cur={region} openAdd={openAdd} addHere={addHere} delMedia={delMedia} />}
       <View style={s.seg}>
         {[['cells', 'Bölgelerim'], ['photos', 'Fotoğraflarım'], ['stories', 'Hikayeler']].map(([k, l]) => (
           <TouchableOpacity key={k} style={[s.segBtn, mode === k && s.segActive]} onPress={() => setMode(k)}>
@@ -1518,7 +1518,7 @@ function MapTab({ route, cells, on, region, regions, name, profile, totalKm, pre
       {composer && <StoryComposer me={profile} pos={me} onClose={() => setComposer(false)} />}
       {mode !== 'photos' && <TouchableOpacity style={s.satBtn} onPress={() => setSat(!sat)}><Ionicons name={sat ? 'map' : 'earth'} size={22} color={C.text} /></TouchableOpacity>}
       {region && mode !== 'photos' && mode !== 'stories' && (
-        <TouchableOpacity style={s.chip} onPress={() => openAdd(region.key)}>
+        <TouchableOpacity style={s.chip} onPress={() => addHere(region.key, region.name)}>
           {region.photo ? <Image source={{ uri: region.photo }} style={s.thumb} /> : <View style={s.thumb} />}
           <View style={{ flex: 1 }}>
             <Text style={s.itemTitle}>{region.name}</Text>
@@ -2365,16 +2365,19 @@ const fileMeta = (p) => { try { return JSON.parse(p.meta || '{}'); } catch { ret
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 // Parmakla yakınlaştırma: iki parmakla (parmakların olduğu noktaya) büyüt/küçült, çift dokunarak aç/kapat, büyükken sürükle.
 // onTap: tek dokunuş (çift dokunuştan ayırmak için 300 ms beklenir). onZoom: yakınlaşma durumu değişince (üst listenin kaymasını kapatmak için).
+// Dönüşüm Animated değerleriyle güncellenir (her harekette yeniden çizim yok), böylece akıcı çalışır.
 function ZoomImage({ uri, w, h, onZoom, onTap }) {
-  const st = useRef({ s: 1, x: 0, y: 0 }).current, g = useRef({ n: 0, z: false, pinch: false, lastTap: 0 }).current, P = useRef({}), [, bump] = useState(0);
+  const st = useRef({ s: 1, x: 0, y: 0 }).current, g = useRef({ n: 0, z: false, pinch: false, lastTap: 0 }).current, P = useRef({});
+  const sc = useRef(new Animated.Value(1)).current, tx = useRef(new Animated.Value(0)).current, ty = useRef(new Animated.Value(0)).current;
   const ctr = useRef({ x: Dimensions.get('window').width / 2, y: Dimensions.get('window').height / 2 }); // resmin ekrandaki merkezi
   P.current = { onZoom, onTap, w, h };
-  const set = (s1, x1, y1) => {
+  const set = (s1, x1, y1, animate) => {
     const s2 = Math.max(1, Math.min(5, s1)), mx = (P.current.w * (s2 - 1)) / 2, my = (P.current.h * (s2 - 1)) / 2;
     st.s = s2; st.x = s2 === 1 ? 0 : Math.max(-mx, Math.min(mx, x1)); st.y = s2 === 1 ? 0 : Math.max(-my, Math.min(my, y1));
     const z = s2 > 1.01 || g.pinch;
     if (z !== g.z) { g.z = z; P.current.onZoom && P.current.onZoom(z); }
-    bump((v) => v + 1);
+    if (animate) Animated.parallel([sc, tx, ty].map((v, i) => Animated.timing(v, { toValue: [st.s, st.x, st.y][i], duration: 200, useNativeDriver: false }))).start();
+    else { sc.setValue(st.s); tx.setValue(st.x); ty.setValue(st.y); }
   };
   const cen = (e) => {
     const t = e.nativeEvent.touches || [], n = t.length;
@@ -2383,14 +2386,16 @@ function ZoomImage({ uri, w, h, onZoom, onTap }) {
     return { x: x / n, y: y / n, n, d: n > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0 };
   };
   const base = (c) => { g.n = c.n; g.cx = c.x; g.cy = c.y; g.d = c.d; g.s = st.s; g.sx = st.x; g.sy = st.y; };
-  const done = () => { g.pinch = false; if (st.s < 1.02) set(1, 0, 0); else set(st.s, st.x, st.y); };
+  const done = () => { g.pinch = false; if (st.s < 1.02) set(1, 0, 0, st.s !== 1); else set(st.s, st.x, st.y); };
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    onPanResponderTerminationRequest: () => st.s <= 1.01 && !g.pinch, // büyütülmemişken üst liste (sayfa kaydırma) devralabilir
+    // iki parmak varken ya da büyütülmüşken devredilmez (yoksa üstteki dokunma alanı ikinci parmağı kapar)
+    onPanResponderTerminationRequest: (e) => st.s <= 1.01 && !g.pinch && (e.nativeEvent.touches || []).length < 2,
     onPanResponderGrant: (e) => {
       const c = cen(e);
       if (!c) return;
+      sc.stopAnimation((v) => { st.s = v; }); tx.stopAnimation((v) => { st.x = v; }); ty.stopAnimation((v) => { st.y = v; }); // süren animasyonu durdur
       g.moved = false; g.t0 = Date.now(); g.c0 = c; g.pinch = false; base(c);
       if (c.n === 1 && st.s <= 1.01) ctr.current = { x: c.x - (e.nativeEvent.locationX - P.current.w / 2), y: c.y - (e.nativeEvent.locationY - P.current.h / 2) };
     },
@@ -2414,8 +2419,8 @@ function ZoomImage({ uri, w, h, onZoom, onTap }) {
       const now = Date.now();
       if (now - g.lastTap < 300) { // çift dokunma: yakınlaş / uzaklaş
         clearTimeout(g.tapT); g.lastTap = 0;
-        if (st.s > 1) set(1, 0, 0);
-        else set(2.5, (1 - 2.5) * (g.c0.x - ctr.current.x), (1 - 2.5) * (g.c0.y - ctr.current.y));
+        if (st.s > 1) set(1, 0, 0, true);
+        else set(2.5, (1 - 2.5) * (g.c0.x - ctr.current.x), (1 - 2.5) * (g.c0.y - ctr.current.y), true);
       } else {
         g.lastTap = now;
         if (P.current.onTap && st.s <= 1.01) g.tapT = setTimeout(() => { g.lastTap = 0; P.current.onTap(); }, 300);
@@ -2426,7 +2431,7 @@ function ZoomImage({ uri, w, h, onZoom, onTap }) {
   useEffect(() => () => clearTimeout(g.tapT), []);
   return (
     <View {...pan.panHandlers} style={{ width: w, height: h, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-      <Image source={{ uri }} style={{ width: w, height: h, transform: [{ translateX: st.x }, { translateY: st.y }, { scale: st.s }] }} resizeMode="contain" />
+      <Animated.Image source={{ uri }} style={{ width: w, height: h, transform: [{ translateX: tx }, { translateY: ty }, { scale: sc }] }} resizeMode="contain" />
     </View>
   );
 }
@@ -4062,7 +4067,7 @@ function AppInner({ ready }) {
         </View>
         <View style={{ flex: 1 }}>
           {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} />}
-          {tab === 'map' && <MapTab route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} />}
+          {tab === 'map' && <MapTab route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} />}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
           {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onDelete={del} />}
