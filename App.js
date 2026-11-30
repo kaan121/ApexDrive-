@@ -934,8 +934,9 @@ function MonthChart({ trips }) {
 }
 
 const METRICS = [['total_km', 'Toplam km', 'km'], ['top_speed', 'Top Speed', 'km/s'], ['avg_speed', 'Ort. Hız', 'km/s']];
+let boardCache = [];
 function Board({ me, friends }) {
-  const [rows, setRows] = useState([]);
+  const [rows, setRows] = useState(boardCache);
   const [busy, setBusy] = useState(false);
   const [mi, setMi] = useState(0);
   const [type, setType] = useState('km');
@@ -948,8 +949,8 @@ function Board({ me, friends }) {
       const sel = 'username,total_km,top_speed,avg_speed,trips,month_km,month_key,car_brand,car_model,car_year';
       let r = await api(`profiles?select=${sel},avg_score,month_score&limit=500`);
       if (!r.ok) r = await api(`profiles?select=${sel}&limit=500`); // puan kolonları sunucuda henüz yoksa
-      const j = await r.json(); setRows(Array.isArray(j) ? j : []);
-    } catch { setRows([]); }
+      const j = await r.json(); if (Array.isArray(j)) { boardCache = j; setRows(j); } else setRows([]);
+    } catch { setRows(boardCache); }
     setBusy(false);
   };
   useEffect(() => { load(); }, []);
@@ -1246,7 +1247,7 @@ window.fit=function(){if(pts.length>1)map.fitBounds(L.latLngBounds(pts.map(funct
 window.setMe=function(la,lo,go){var ll=[la,lo];if(!me)me=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#6EC7C7',fillOpacity:1}).addTo(map);else me.setLatLng(ll);if(go)map.setView(ll,Math.max(map.getZoom(),15),{animate:true});};
 </script></body></html>`;
 
-function LeafletMap({ route, cells, grid, sat, people, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
+function LeafletMap({ active, route, cells, grid, sat, people, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
   const ref = useRef(null);
   const [ready, setReady] = useState(false);
   const html = useRef(leafletHtml(interactive)).current;
@@ -1258,6 +1259,7 @@ function LeafletMap({ route, cells, grid, sat, people, cmd, onTick, onPerson, me
   }, [ready, route]);
   useEffect(() => { if (ready) run(`setCells(${JSON.stringify(cells || [])},${!!grid})`); }, [ready, cells, grid]);
   useEffect(() => { if (ready) run(`setSat(${!!sat})`); }, [ready, sat]);
+  useEffect(() => { if (ready && active !== false) run('map.invalidateSize()'); }, [ready, active]); // sekme gizliyken boyutu 0 olan harita geri gelince yeniden ölçülür
   useEffect(() => { if (ready) run(`setPeople(${JSON.stringify(people || [])})`); }, [ready, people]);
   useEffect(() => { if (ready && cmd) run(cmd.js); }, [cmd]);
   useEffect(() => { if (ready && me) run(`setMe(${me.latitude},${me.longitude},${!!follow})`); }, [ready, me, follow]);
@@ -1396,7 +1398,7 @@ function PhotosView({ regions, cur, openAdd, addHere, delMedia }) {
           })}
         </View>
       ))}
-      {view && <PhotoViewer photos={vp} start={view.i} onClose={() => setView(null)} onDelete={(u) => ask(view.k, u)} />}
+      {view && <Gallery items={vp.map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => ask(view.k, u)} />}
       {vid && <VideoViewer uri={vid.u} onClose={() => setVid(null)} onDelete={(u) => { setVid(null); ask(vid.k, u); }} />}
     </ScrollView>
     <TouchableOpacity style={s.addFab} onPress={() => openAdd(cur ? cur.key : null)}><Ionicons name="add" size={32} color="#06101F" /></TouchableOpacity>
@@ -1420,11 +1422,11 @@ const inScope = (p, my, scope, me) => {
   if (!p.loc || !p.loc.c || !my || !my.c) return d <= 25;
   return scope === 'ilce' ? (!!p.loc.d && p.loc.d === my.d) || d <= 3 : p.loc.c === my.c || d <= 25;
 };
-function MapTab({ route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan }) {
+function MapTabInner({ active, route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan }) {
   const [me, setMe] = useState(null);
   const [seen, setSeen] = useState(false);
   const [mode, setMode] = useState('cells');
-  useBack(mode !== 'cells', () => setMode('cells'));
+  useBack(active && mode !== 'cells', () => setMode('cells'));
   const [sat, setSat] = useState(false);
   const [all, setAll] = useState([]), [avs, setAvs] = useState({}), [person, setPerson] = useState(null), [composer, setComposer] = useState(false), [myst, setMyst] = useState(false), [myPlace, setMyPlace] = useState(null);
   const scope = prefs.scope || 'il', self = profile && profile.username;
@@ -1454,7 +1456,7 @@ function MapTab({ route, cells, on, region, regions, name, profile, totalKm, pre
     }).catch(() => {});
   }, [mode]);
   useEffect(() => {
-    if (mode !== 'stories' || !online || !me) return;
+    if (mode !== 'stories' || !online || !me || !active) return;
     const load = async () => {
       try {
         const b = `lat=gte.${me.latitude - 1.2}&lat=lte.${me.latitude + 1.2}&lon=gte.${me.longitude - 1.2}&lon=lte.${me.longitude + 1.2}`;
@@ -1468,8 +1470,9 @@ function MapTab({ route, cells, on, region, regions, name, profile, totalKm, pre
       } catch {}
     };
     load(); const id = setInterval(load, 30000); return () => clearInterval(id);
-  }, [mode, !!me]);
-  useEffect(() => { // konum izleme sadece uygulama ön plandayken açık kalır (arka planda pil harcamasın)
+  }, [mode, !!me, active]);
+  useEffect(() => { // konum izleme sadece harita sekmesi açıkken ve uygulama ön plandayken çalışır (pil)
+    if (!active) return;
     let sub = null, alive = true;
     const stopW = () => { if (sub && sub.remove) sub.remove(); sub = null; };
     const startW = () => {
@@ -1481,11 +1484,12 @@ function MapTab({ route, cells, on, region, regions, name, profile, totalKm, pre
     const as = AppState.addEventListener('change', (x) => { if (x === 'active') startW(); else stopW(); });
     if (AppState.currentState === 'active') startW();
     return () => { alive = false; stopW(); as.remove(); };
-  }, []);
+  }, [active]);
   useEffect(() => { if (me && !seen) { setSeen(true); onPan(me.latitude, me.longitude); } }, [me]);
+  useEffect(() => { if (active) setSeen(false); }, [active]); // sekmeye her dönüşte ilk konumda bölge kontrolü ve haritayı konuma getirme eskisi gibi çalışsın
   return (
     <View style={s.map}>
-      <LeafletMap style={s.map} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
+      <LeafletMap style={s.map} active={active} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
       {mode === 'photos' && <PhotosView regions={regions} cur={region} openAdd={openAdd} addHere={addHere} delMedia={delMedia} />}
       <View style={s.seg}>
         {[['cells', 'Bölgelerim'], ['photos', 'Fotoğraflarım'], ['stories', 'Hikayeler']].map(([k, l]) => (
@@ -1540,6 +1544,8 @@ function MapTab({ route, cells, on, region, regions, name, profile, totalKm, pre
   );
 }
 
+// Sekme gizliyken yeniden çizilmez (WebView bellekte kalır, ama boşuna iş yapmaz)
+const MapTab = React.memo(MapTabInner, (a, b) => !a.active && !b.active);
 const spColor = (v) => (v == null ? '#fff' : v < 50 ? '#4FD1C5' : v < 90 ? '#34C759' : v < 120 ? '#FF9500' : '#FF453A');
 function RouteSvg({ route, w, h, rs = 0, color = '#fff' }) {
   if (!route || route.length < 2) return null;
@@ -2364,18 +2370,19 @@ async function openClubFile(p) {
 const fileMeta = (p) => { try { return JSON.parse(p.meta || '{}'); } catch { return {}; } };
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 // Parmakla yakınlaştırma: iki parmakla (parmakların olduğu noktaya) büyüt/küçült, çift dokunarak aç/kapat, büyükken sürükle.
-// onTap: tek dokunuş (çift dokunuştan ayırmak için 300 ms beklenir). onZoom: yakınlaşma durumu değişince (üst listenin kaymasını kapatmak için).
+// Tek parmak ve büyütülmemişken dokunuşu almaz, böylece yandaki fotoğrafa kaydırma (liste) engellenmez.
+// onTap: tek dokunuş (çift dokunuştan ayırmak için 300 ms beklenir). onZoom: yakınlaşma durumu değişince (listenin kaymasını kapatmak için).
 // Dönüşüm Animated değerleriyle güncellenir (her harekette yeniden çizim yok), böylece akıcı çalışır.
 function ZoomImage({ uri, w, h, onZoom, onTap }) {
-  const st = useRef({ s: 1, x: 0, y: 0 }).current, g = useRef({ n: 0, z: false, pinch: false, lastTap: 0 }).current, P = useRef({});
+  const st = useRef({ s: 1, x: 0, y: 0 }).current, g = useRef({ n: 0, z: false, pinch: false, lastTap: 0, tapOk: false }).current, P = useRef({});
   const sc = useRef(new Animated.Value(1)).current, tx = useRef(new Animated.Value(0)).current, ty = useRef(new Animated.Value(0)).current;
   const ctr = useRef({ x: Dimensions.get('window').width / 2, y: Dimensions.get('window').height / 2 }); // resmin ekrandaki merkezi
   P.current = { onZoom, onTap, w, h };
+  const flag = (z) => { if (z !== g.z) { g.z = z; P.current.onZoom && P.current.onZoom(z); } };
   const set = (s1, x1, y1, animate) => {
     const s2 = Math.max(1, Math.min(5, s1)), mx = (P.current.w * (s2 - 1)) / 2, my = (P.current.h * (s2 - 1)) / 2;
     st.s = s2; st.x = s2 === 1 ? 0 : Math.max(-mx, Math.min(mx, x1)); st.y = s2 === 1 ? 0 : Math.max(-my, Math.min(my, y1));
-    const z = s2 > 1.01 || g.pinch;
-    if (z !== g.z) { g.z = z; P.current.onZoom && P.current.onZoom(z); }
+    flag(s2 > 1.01 || g.pinch);
     if (animate) Animated.parallel([sc, tx, ty].map((v, i) => Animated.timing(v, { toValue: [st.s, st.x, st.y][i], duration: 200, useNativeDriver: false }))).start();
     else { sc.setValue(st.s); tx.setValue(st.x); ty.setValue(st.y); }
   };
@@ -2388,49 +2395,56 @@ function ZoomImage({ uri, w, h, onZoom, onTap }) {
   const base = (c) => { g.n = c.n; g.cx = c.x; g.cy = c.y; g.d = c.d; g.s = st.s; g.sx = st.x; g.sy = st.y; };
   const done = () => { g.pinch = false; if (st.s < 1.02) set(1, 0, 0, st.s !== 1); else set(st.s, st.x, st.y); };
   const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    // iki parmak varken ya da büyütülmüşken devredilmez (yoksa üstteki dokunma alanı ikinci parmağı kapar)
-    onPanResponderTerminationRequest: (e) => st.s <= 1.01 && !g.pinch && (e.nativeEvent.touches || []).length < 2,
+    onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length > 1 || st.s > 1,
+    onMoveShouldSetPanResponder: (e) => e.nativeEvent.touches.length > 1 || st.s > 1,
+    onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (e) => {
       const c = cen(e);
       if (!c) return;
       sc.stopAnimation((v) => { st.s = v; }); tx.stopAnimation((v) => { st.x = v; }); ty.stopAnimation((v) => { st.y = v; }); // süren animasyonu durdur
-      g.moved = false; g.t0 = Date.now(); g.c0 = c; g.pinch = false; base(c);
-      if (c.n === 1 && st.s <= 1.01) ctr.current = { x: c.x - (e.nativeEvent.locationX - P.current.w / 2), y: c.y - (e.nativeEvent.locationY - P.current.h / 2) };
+      g.pinch = c.n > 1; base(c);
+      if (g.pinch) flag(true); // iki parmak başladı: listenin kaymasını hemen kapat
     },
     onPanResponderMove: (e) => {
       const c = cen(e);
       if (!c) return;
       if (c.n !== g.n) base(c);
-      if (c.n > 1 || Math.hypot(c.x - g.c0.x, c.y - g.c0.y) > 10) g.moved = true;
       if (c.n > 1 && g.d > 0) {
-        g.pinch = true;
+        g.pinch = true; flag(true);
         const s = Math.max(1, Math.min(5, g.s * (c.d / g.d))), k = s / g.s;
         set(s, c.x - ctr.current.x - k * (g.cx - ctr.current.x - g.sx), c.y - ctr.current.y - k * (g.cy - ctr.current.y - g.sy));
       } else if (st.s > 1) {
         set(st.s, g.sx + (c.x - g.cx), g.sy + (c.y - g.cy));
       }
     },
-    onPanResponderRelease: () => {
-      const tap = !g.moved && Date.now() - g.t0 < 300;
-      done();
-      if (!tap) return;
-      const now = Date.now();
-      if (now - g.lastTap < 300) { // çift dokunma: yakınlaş / uzaklaş
-        clearTimeout(g.tapT); g.lastTap = 0;
-        if (st.s > 1) set(1, 0, 0, true);
-        else set(2.5, (1 - 2.5) * (g.c0.x - ctr.current.x), (1 - 2.5) * (g.c0.y - ctr.current.y), true);
-      } else {
-        g.lastTap = now;
-        if (P.current.onTap && st.s <= 1.01) g.tapT = setTimeout(() => { g.lastTap = 0; P.current.onTap(); }, 300);
-      }
-    },
+    onPanResponderRelease: done,
     onPanResponderTerminate: done,
   })).current;
+  // Tek/çift dokunma ham dokunuş olaylarından okunur (kaydırma ve yakınlaştırmayla çakışmaz)
+  const tstart = (e) => {
+    const t = e.nativeEvent.touches || [];
+    if (t.length !== 1) { g.tapOk = false; return; }
+    g.tapOk = true; g.tt0 = Date.now(); g.tx0 = t[0].pageX; g.ty0 = t[0].pageY;
+    if (st.s <= 1.01) ctr.current = { x: t[0].pageX - (e.nativeEvent.locationX - P.current.w / 2), y: t[0].pageY - (e.nativeEvent.locationY - P.current.h / 2) };
+  };
+  const tend = (e) => {
+    const rest = e.nativeEvent.touches || [], ch = (e.nativeEvent.changedTouches || [])[0];
+    if (!g.tapOk || rest.length || !ch) return;
+    g.tapOk = false;
+    if (Date.now() - g.tt0 > 300 || Math.hypot(ch.pageX - g.tx0, ch.pageY - g.ty0) > 10) return;
+    const now = Date.now();
+    if (now - g.lastTap < 300) { // çift dokunma: yakınlaş / uzaklaş
+      clearTimeout(g.tapT); g.lastTap = 0;
+      if (st.s > 1) set(1, 0, 0, true);
+      else set(2.5, (1 - 2.5) * (g.tx0 - ctr.current.x), (1 - 2.5) * (g.ty0 - ctr.current.y), true);
+    } else {
+      g.lastTap = now;
+      if (P.current.onTap && st.s <= 1.01) g.tapT = setTimeout(() => { g.lastTap = 0; P.current.onTap(); }, 300);
+    }
+  };
   useEffect(() => () => clearTimeout(g.tapT), []);
   return (
-    <View {...pan.panHandlers} style={{ width: w, height: h, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+    <View {...pan.panHandlers} onTouchStart={tstart} onTouchEnd={tend} style={{ width: w, height: h, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
       <Animated.Image source={{ uri }} style={{ width: w, height: h, transform: [{ translateX: tx }, { translateY: ty }, { scale: sc }] }} resizeMode="contain" />
     </View>
   );
@@ -2507,7 +2521,7 @@ function ClubMedia({ club, onClose }) {
           {err && <Text style={s.hint}>Yüklenemedi. Sunucu güncellemesi (SQL) gerekiyor olabilir.</Text>}
           {!err && rows.length === 0 && <Text style={s.hint}>Burada henüz bir şey yok.</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
-            {tab === 'image' && rows.map((p) => <MediaImg key={p.id} id={p.id} style={{ width: '32%', aspectRatio: 1, borderRadius: 12 }} onPress={(u) => u && setBig(u)} />)}
+            {tab === 'image' && rows.map((p, i) => <MediaImg key={p.id} id={p.id} style={{ width: '32%', aspectRatio: 1, borderRadius: 12 }} onPress={() => setBig({ items: rows.map((x) => ({ key: x.id, id: x.id })), i })} />)}
           </View>
           {tab === 'file' && rows.map((p) => (
             <TouchableOpacity key={p.id} style={[s.item, { flexDirection: 'row', alignItems: 'center', gap: 12 }]} onPress={() => openClubFile(p)}>
@@ -2521,7 +2535,7 @@ function ClubMedia({ club, onClose }) {
             </TouchableOpacity>
           ))}
         </ScrollView>
-        {big && <Modal visible transparent animationType="fade" onRequestClose={() => setBig(null)}><TouchableOpacity activeOpacity={1} style={[s.modalBg, { backgroundColor: '#000' }]} onPress={() => setBig(null)}><ZoomImage uri={big} w={Dimensions.get('window').width - 48} h={Dimensions.get('window').height * 0.8} onTap={() => setBig(null)} /></TouchableOpacity></Modal>}
+        {big && <Gallery items={big.items} start={big.i} onClose={() => setBig(null)} />}
       </SafeAreaView>
     </Modal>
   );
@@ -2939,9 +2953,13 @@ function ClubView({ club: club0, me, onBack }) {
   };
   const answerInvite = async (ok) => { const r = await rpc('club_invite_respond', { p_club: club.id, p_accept: ok }); if (typeof r !== 'string') joinFail(); load(); loadJoin(); };
   const cancelReq = async () => { const r = await rpc('club_join_cancel', { p_club: club.id, p_username: me.username }); if (typeof r !== 'string') joinFail(); loadJoin(); };
+  const openGallery = (id) => { // sohbetteki tüm fotoğraflar eskiden yeniye, dokunulandan açılır
+    const imgs = posts.filter((x) => (x.kind || 'text') === 'image').reverse(), i = imgs.findIndex((x) => x.id === id);
+    if (i >= 0) setBig({ items: imgs.map((x) => ({ key: x.id, id: x.id })), i });
+  };
   const Bub = ({ p }) => {
     const mine = p.username === me.username, k = p.kind || 'text', lp = () => isM && msgMenu(p);
-    const body = k === 'image' ? <MediaImg id={p.id} style={{ width: 220, height: 220, borderRadius: 14 }} onPress={(u) => u && setBig(u)} onLong={lp} />
+    const body = k === 'image' ? <MediaImg id={p.id} style={{ width: 220, height: 220, borderRadius: 14 }} onPress={() => openGallery(p.id)} onLong={lp} />
       : k === 'sticker' ? (p.meta === 'img' ? <MediaImg id={p.id} contain onLong={lp} style={{ width: 120, height: 120 }} /> : <Text style={{ fontSize: 56 }}>{p.body}</Text>)
       : k === 'file' ? (
         <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }} onPress={() => openClubFile(p)} onLongPress={lp} delayLongPress={350}>
@@ -3036,7 +3054,7 @@ function ClubView({ club: club0, me, onBack }) {
       {stk && <StickerSheet onClose={() => setStk(false)} onPick={(r) => { setStk(false); send(r); }} />}
       {set && <ClubSettings club={club} me={me} mem={mem} setClub={setClub} bg={bg} setBg={setBg} onClose={() => setSet(false)} onChanged={load} onLeft={() => { setSet(false); onBack(); }} />}
       {evOpen && <EventsSheet club={club} me={me} staff={staff} evs={evs} reload={loadEvents} onClose={() => setEvOpen(false)} />}
-      {big && <Modal visible transparent animationType="fade" onRequestClose={() => setBig(null)}><TouchableOpacity activeOpacity={1} style={[s.modalBg, { backgroundColor: '#000' }]} onPress={() => setBig(null)}><ZoomImage uri={big} w={Dimensions.get('window').width - 48} h={Dimensions.get('window').height * 0.8} onTap={() => setBig(null)} /></TouchableOpacity></Modal>}
+      {big && <Gallery items={big.items} start={big.i} onClose={() => setBig(null)} />}
     </View>
   );
 }
@@ -3417,22 +3435,28 @@ function DialogHost({ dlg, onClose }) {
   );
 }
 
-// ---- Fotoğraf görüntüleyici ----
-function PhotoViewer({ photos, start, onClose, onDelete }) {
+// ---- Fotoğraf galerisi: sağa sola kaydır, iki parmak ya da çift dokunmayla yakınlaştır, geri tuşu ya da X ile kapat ----
+// items: [{ key, uri }] ya da [{ key, id }] (id: kulüp mesajı, görsel gerektikçe yüklenir)
+function GalleryPage({ item, w, h, onZoom }) {
+  const [u, setU] = useState(item.uri || mcache.get(item.id) || null);
+  useEffect(() => { if (!u && item.id) loadMedia(item.id).then(setU).catch(() => {}); }, []);
+  return <View style={{ width: w, height: h, justifyContent: 'center', alignItems: 'center' }}>{u ? <ZoomImage uri={u} w={w} h={h * 0.8} onZoom={onZoom} /> : <ActivityIndicator color="#fff" />}</View>;
+}
+function Gallery({ items, start, onClose, onDelete }) {
   const { width: W, height: H } = Dimensions.get('window');
-  const [i, setI] = useState(start), [zoom, setZoom] = useState(false);
-  useEffect(() => { if (photos.length === 0) onClose(); }, [photos.length]);
+  const [i, setI] = useState(Math.min(start, Math.max(0, items.length - 1))), [zoom, setZoom] = useState(false);
+  useEffect(() => { if (items.length === 0) onClose(); }, [items.length]);
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: '#000' }}>
-        <FlatList data={photos} horizontal pagingEnabled scrollEnabled={!zoom} showsHorizontalScrollIndicator={false} initialScrollIndex={Math.min(start, Math.max(0, photos.length - 1))} keyExtractor={(u) => u}
-          getItemLayout={(_, k) => ({ length: W, offset: W * k, index: k })}
+        <FlatList data={items} horizontal pagingEnabled scrollEnabled={!zoom} showsHorizontalScrollIndicator={false} initialScrollIndex={Math.min(start, Math.max(0, items.length - 1))} keyExtractor={(x) => String(x.key)}
+          getItemLayout={(_, k) => ({ length: W, offset: W * k, index: k })} windowSize={3} initialNumToRender={1} maxToRenderPerBatch={1} removeClippedSubviews
           onMomentumScrollEnd={(e) => setI(Math.round(e.nativeEvent.contentOffset.x / W))}
-          renderItem={({ item }) => <View style={{ width: W, height: H, justifyContent: 'center' }}><ZoomImage uri={item} w={W} h={H * 0.8} onZoom={setZoom} /></View>} />
+          renderItem={({ item }) => <GalleryPage item={item} w={W} h={H} onZoom={setZoom} />} />
         <View style={s.pvTop}>
-          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>{Math.min(i, photos.length - 1) + 1} / {photos.length}</Text>
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>{Math.min(i, items.length - 1) + 1} / {items.length}</Text>
           <View style={{ flexDirection: 'row', gap: 22 }}>
-            <TouchableOpacity onPress={() => photos[i] && onDelete(photos[i])}><Ionicons name="trash-outline" size={26} color="#fff" /></TouchableOpacity>
+            {onDelete && <TouchableOpacity onPress={() => items[i] && onDelete(items[i].key)}><Ionicons name="trash-outline" size={26} color="#fff" /></TouchableOpacity>}
             <TouchableOpacity onPress={onClose}><Ionicons name="close" size={30} color="#fff" /></TouchableOpacity>
           </View>
         </View>
@@ -3963,6 +3987,8 @@ function AppInner({ ready }) {
     return () => clearTimeout(id);
   }, [docsBy, rem, vehicles.length, ready]);
   tabRef.current = tab;
+  const [mapOn, setMapOn] = useState(false);
+  useEffect(() => { if (tab === 'map') setMapOn(true); }, [tab]);
   uiReady.current = !!profile && acct === 'in';
   useEffect(() => { if (!ND) return; const id = setInterval(pollAuto, 2000); return () => clearInterval(id); }, []);
   useEffect(() => {
@@ -4067,7 +4093,7 @@ function AppInner({ ready }) {
         </View>
         <View style={{ flex: 1 }}>
           {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} />}
-          {tab === 'map' && <MapTab route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} />}
+          {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
           {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onDelete={del} />}
