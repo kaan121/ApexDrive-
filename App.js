@@ -654,7 +654,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
       save({ ...d, odo: { km: v, at: driven } });
     } else if (f.t === 'maint') {
       const name = f.name.trim(), ikm = toNum(f.ikm) || 0, imo = toNum(f.imo) || 0;
-      if (!name) return AlertX.alert('Eksik bilgi', 'Bakımın adını yaz.');
+      if (!name) return AlertX.alert('Eksik bilgi', 'Bakımın adını seç ya da yaz.');
       if (ikm <= 0 && imo <= 0) return AlertX.alert('Eksik bilgi', 'Kaç km ya da kaç ayda bir yapılacağını yaz.');
       const lkm = toNum(f.lkm) ?? odoNow;
       if (ikm > 0 && lkm == null) return AlertX.alert('Kilometre gerekli', 'Önce "Güncel kilometre" değerini gir ya da son yapıldığı kilometreyi yaz.');
@@ -709,7 +709,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                   </View>
                 );
               })}
-              <TouchableOpacity style={s.btn} onPress={() => setForm({ t: 'maint', name: '', ikm: '', imo: '', lkm: '', ldate: '' })}><Text style={s.btnText}>Bakım ekle</Text></TouchableOpacity>
+              <TouchableOpacity style={s.btn} onPress={() => setForm({ t: 'maint', pick: null, name: '', ikm: '', imo: '', lkm: '', ldate: '' })}><Text style={s.btnText}>Bakım ekle</Text></TouchableOpacity>
             </View>
           )}
           {tab === 'fuel' && (
@@ -745,8 +745,8 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                   {form.t === 'odo' && <TextInput style={[s.input, { marginTop: 4 }]} value={form.km} onChangeText={(v) => set('km', v.replace(/\D/g, ''))} placeholder="Kilometre saatindeki değer" placeholderTextColor={C.dim} keyboardType="number-pad" />}
                   {form.t === 'maint' && (
                     <View>
-                      <Chips opts={MAINT_TPL.map(([n], i) => [n, i])} val={-1} onPick={(i) => setForm({ ...form, name: MAINT_TPL[i][0], ikm: MAINT_TPL[i][1] ? String(MAINT_TPL[i][1]) : '', imo: MAINT_TPL[i][2] ? String(MAINT_TPL[i][2]) : '' })} />
-                      <TextInput style={[s.input, { marginTop: 12 }]} value={form.name} onChangeText={(v) => set('name', v)} placeholder="Bakımın adı" placeholderTextColor={C.dim} maxLength={40} />
+                      <Chips opts={[...MAINT_TPL.map(([n], i) => [n, i]), ['Diğer', -1]]} val={form.pick} onPick={(i) => setForm(i < 0 ? { ...form, pick: i, name: '' } : { ...form, pick: i, name: MAINT_TPL[i][0], ikm: MAINT_TPL[i][1] ? String(MAINT_TPL[i][1]) : '', imo: MAINT_TPL[i][2] ? String(MAINT_TPL[i][2]) : '' })} />
+                      {form.pick === -1 && <TextInput style={[s.input, { marginTop: 12 }]} value={form.name} onChangeText={(v) => set('name', v)} placeholder="Bakımın adını yaz" placeholderTextColor={C.dim} maxLength={40} autoFocus />}
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.ikm} onChangeText={(v) => set('ikm', v.replace(/\D/g, ''))} placeholder="Kaç km'de bir? (boş bırakabilirsin)" placeholderTextColor={C.dim} keyboardType="number-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.imo} onChangeText={(v) => set('imo', v.replace(/\D/g, ''))} placeholder="Kaç ayda bir? (boş bırakabilirsin)" placeholderTextColor={C.dim} keyboardType="number-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.lkm} onChangeText={(v) => set('lkm', v.replace(/\D/g, ''))} placeholder={`Son yapıldığı km (boşsa ${odoNow != null ? Math.round(odoNow) : '—'})`} placeholderTextColor={C.dim} keyboardType="number-pad" />
@@ -1140,31 +1140,79 @@ function LaunchSection({ runs }) {
     </View>
   );
 }
-function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onDelete }) {
-  const [sel, setSel] = useState(null);
+function ProfileEdit({ me, onAvatar, onCover, onClose }) {
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Profili düzenle</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <Text style={s.itemSub}>Arka plan</Text>
+          <TouchableOpacity onPress={onCover} style={{ height: 130, borderRadius: 24, overflow: 'hidden', backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', marginTop: 8 }}>
+            {!!me.cover && <Image source={{ uri: me.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
+            <Ionicons name="image" size={30} color={me.cover ? '#fff' : C.dim} />
+          </TouchableOpacity>
+          <Text style={[s.itemSub, { marginTop: 18 }]}>Profil fotoğrafı</Text>
+          <TouchableOpacity onPress={onAvatar} style={{ alignSelf: 'flex-start', marginTop: 8 }}>
+            {me.avatar ? <Image style={s.avatar} source={{ uri: me.avatar }} /> : <View style={[s.avatar, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="camera" size={28} color={C.dim} /></View>}
+            <View style={s.camBadge}><Ionicons name="camera" size={16} color="#06101F" /></View>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete }) {
+  const [sel, setSel] = useState(null), [editing, setEditing] = useState(false), [mSel, setMSel] = useState(null);
   useBack(!!sel, () => setSel(null));
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
-  const tt = totals(trips), avgS = avgScore(trips);
+  const tt = totals(trips), avgS = avgScore(trips), cv = me.cover;
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
+  const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
+  const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
+  const mTrips = trips.filter((t) => ym(t.start) === mk);
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}><Text style={s.title}>Profil</Text></View>
-      <View style={[s.row, { alignItems: 'center' }]}>
-        <TouchableOpacity onPress={onAvatar}>
-          {me.avatar ? <Image style={s.avatar} source={{ uri: me.avatar }} /> : <View style={[s.avatar, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="camera" size={28} color={C.dim} /></View>}
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={s.name}>{me.username}</Text>
-          <Text style={s.itemSub}>{me.car ? `${me.car.brand} ${me.car.model} · ${me.car.year}` : ''}</Text>
+      <View style={{ borderRadius: 28, overflow: 'hidden', padding: cv ? 16 : 0 }}>
+        {!!cv && (<>
+          <Image source={{ uri: cv }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          <Svg style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0.35" stopColor="#000" stopOpacity="0" /><Stop offset="1" stopColor="#000" stopOpacity="0.8" /></LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#cvg)" /></Svg>
+        </>)}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={[s.title, cv && { color: '#fff' }]}>Profil</Text>
+          <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cv ? '#0007' : C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={cv ? '#fff' : C.text} /></TouchableOpacity>
+        </View>
+        {!!cv && <View style={{ height: 50 }} />}
+        <View style={[s.row, { alignItems: 'center', marginBottom: 0 }]}>
+          <TouchableOpacity onPress={onAvatar}>
+            {me.avatar ? <Image style={s.avatar} source={{ uri: me.avatar }} /> : <View style={[s.avatar, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="camera" size={28} color={C.dim} /></View>}
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={[s.name, cv && { color: '#fff' }]}>{me.username}</Text>
+            <Text style={[s.itemSub, cv && { color: '#FFFFFFCC' }]}>{me.car ? `${me.car.brand} ${me.car.model} · ${me.car.year}` : ''}</Text>
+          </View>
         </View>
       </View>
+      <Text style={s.sec}>Sürüş bilgileri</Text>
       <Grid>
-        <MonthChart trips={trips} />
         <Card icon="navigate" color={C.accent} label="Toplam Mesafe" value={tt.dist.toFixed(1)} unit="km" />
         <Card icon="time" color={C.warn} label="Toplam Süre" value={fmtDur(tt.time)} />
         <Card icon="pause-circle" color="#BF5AF2" label="Durma Süresi" value={fmtDur(tt.still)} />
         <Card icon="layers" color="#34C759" label="Toplam Trip" value={tt.n} />
         <Card wide icon="flash" color="#FF453A" label="Top Speed" value={Math.round(tt.top)} unit="km/h" />
+      </Grid>
+      <Text style={s.sec}>Sürüş kayıtları</Text>
+      {keys.length > 0 && <Chips opts={keys.map((k) => [new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={mk} onPick={setMSel} />}
+      {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
+      <View style={{ marginTop: 12 }}>
+        {mTrips.map((t) => (
+          <TouchableOpacity key={t.id} style={s.item} onPress={() => setSel(t)}>
+            <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
+            <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <Grid>
+        <MonthChart trips={trips} />
       </Grid>
       <Text style={s.sec}>Manevralar</Text>
       <Grid>
@@ -1192,14 +1240,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onDelete 
         <Card wide icon="map" color="#BF5AF2" label="Ele Geçirilen Bölge" value={terr} />
       </Grid>
             <LaunchSection runs={launches} />
-      <Text style={s.sec}>Sürüşlerim</Text>
-      {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
-      {trips.map((t) => (
-        <TouchableOpacity key={t.id} style={s.item} onPress={() => setSel(t)}>
-          <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
-          <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s</Text>
-        </TouchableOpacity>
-      ))}
+      {editing && <ProfileEdit me={me} onAvatar={onAvatar} onCover={onCover} onClose={() => setEditing(false)} />}
     </ScrollView>
   );
 }
@@ -3889,6 +3930,14 @@ function AppInner({ ready }) {
       saveProfile({ ...profile, avatar: `data:image/jpeg;base64,${res.assets[0].base64}`, thumb: th || undefined });
     } catch {}
   };
+  const pickCover = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [16, 9] });
+      if (res.canceled) return;
+      const d = await shrink(res.assets[0].uri, 800);
+      if (d) saveProfile({ ...profile, cover: d }); else AlertX.alert('Fotoğraf hazırlanamadı', 'Başka bir fotoğraf dene.');
+    } catch {}
+  };
   useEffect(() => { AsyncStorage.getItem(CKEY).then((v) => v && setCellStore((p) => [...new Set([...JSON.parse(v), ...p])])).catch(() => {}); }, []);
   useEffect(() => {
     if (!ready) return;
@@ -4096,7 +4145,7 @@ function AppInner({ ready }) {
           {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
-          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onDelete={del} />}
+          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} />}
         </View>
         <View style={s.navWrap} pointerEvents="box-none">
           <View style={s.pill}>
