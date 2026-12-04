@@ -1170,7 +1170,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
   const [sel, setSel] = useState(null), [editing, setEditing] = useState(false), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null);
   useBack(!!sel, () => setSel(null));
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
-  const tt = totals(trips), avgS = avgScore(trips);
+  const tt = totals(trips), avgS = avgScore(trips), cv = me.cover;
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
@@ -1178,9 +1178,17 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
       <View style={{ padding: 20, paddingBottom: 0 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={s.title}>Profil</Text>
-          <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={C.text} /></TouchableOpacity>
+        <View>
+          {!!cv && (
+            <View style={{ position: 'absolute', top: -20, left: -20, right: -20, bottom: 0 }}>
+              <Image source={{ uri: cv }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.15" /><Stop offset="1" stopColor="#000" stopOpacity="0.75" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
+            </View>
+          )}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={[s.title, cv && { color: '#fff' }]}>Profil</Text>
+            <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cv ? '#0007' : C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={cv ? '#fff' : C.text} /></TouchableOpacity>
+          </View>
         </View>
         <View style={[s.row, { alignItems: 'center' }]}>
           <TouchableOpacity onPress={onAvatar}>
@@ -1226,6 +1234,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
           </View>
         </View>
       )}
+      {ptab === 'info' && (<>
       <Text style={s.sec}>Manevralar</Text>
       <Grid>
         <Card icon="arrow-undo" color="#5B5BE0" label="Sol Dönüşler" value={tt.left} />
@@ -1252,6 +1261,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
         <Card wide icon="map" color="#BF5AF2" label="Ele Geçirilen Bölge" value={terr} />
       </Grid>
             <LaunchSection runs={launches} />
+      </>)}
       {editing && <ProfileEdit me={me} onAvatar={onAvatar} onCover={onCover} onClose={() => setEditing(false)} />}
       </View>
     </ScrollView>
