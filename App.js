@@ -655,7 +655,6 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
     } else if (f.t === 'maint') {
       const name = f.name.trim(), ikm = toNum(f.ikm) || 0, imo = toNum(f.imo) || 0;
       if (!name) return AlertX.alert('Eksik bilgi', 'Bakımın adını yaz.');
-      if (ikm <= 0 && imo <= 0) return AlertX.alert('Eksik bilgi', 'Kaç km ya da kaç ayda bir yapılacağını yaz.');
       const lkm = toNum(f.lkm) ?? odoNow;
       if (ikm > 0 && lkm == null) return AlertX.alert('Kilometre gerekli', 'Önce "Güncel kilometre" değerini gir ya da son yapıldığı kilometreyi yaz.');
       const ld = f.ldate ? parseDate(f.ldate) : new Date();
@@ -1171,30 +1170,26 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
   const [sel, setSel] = useState(null), [editing, setEditing] = useState(false), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null);
   useBack(!!sel, () => setSel(null));
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
-  const tt = totals(trips), avgS = avgScore(trips), cv = me.cover;
+  const tt = totals(trips), avgS = avgScore(trips);
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
   const mTrips = trips.filter((t) => ym(t.start) === mk);
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
-      <View style={{ minHeight: cv ? 300 : 0, justifyContent: 'space-between', padding: 20 }}>
-        {!!cv && (<>
-          <Image source={{ uri: cv }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.25" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
-        </>)}
+      <View style={{ padding: 20, paddingBottom: 0 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={[s.title, { marginBottom: 0 }, cv && { color: '#fff' }]}>Profil</Text>
-          <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cv ? '#0007' : C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={cv ? '#fff' : C.text} /></TouchableOpacity>
+          <Text style={s.title}>Profil</Text>
+          <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={C.text} /></TouchableOpacity>
         </View>
-        <View style={[s.row, { alignItems: 'center', marginBottom: 0, marginTop: 16 }]}>
+        <View style={[s.row, { alignItems: 'center' }]}>
+          <TouchableOpacity onPress={onAvatar}>
+            {me.avatar ? <Image style={s.avatar} source={{ uri: me.avatar }} /> : <View style={[s.avatar, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="camera" size={28} color={C.dim} /></View>}
+          </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={s.name}>{me.username}</Text>
             <Text style={s.itemSub}>{me.car ? `${me.car.brand} ${me.car.model} · ${me.car.year}` : ''}</Text>
           </View>
-          <TouchableOpacity onPress={onAvatar}>
-            {me.avatar ? <Image style={s.avatar} source={{ uri: me.avatar }} /> : <View style={[s.avatar, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="camera" size={28} color={C.dim} /></View>}
-          </TouchableOpacity>
         </View>
       </View>
       <View style={{ padding: 20, paddingTop: 8 }}>
@@ -1208,6 +1203,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
       {ptab === 'info' && (
         <View style={{ marginTop: 12 }}>
           <Grid>
+            <MonthChart trips={trips} />
             <Card icon="navigate" color={C.accent} label="Toplam Mesafe" value={tt.dist.toFixed(1)} unit="km" />
             <Card icon="time" color={C.warn} label="Toplam Süre" value={fmtDur(tt.time)} />
             <Card icon="pause-circle" color="#BF5AF2" label="Durma Süresi" value={fmtDur(tt.still)} />
@@ -1230,10 +1226,6 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
           </View>
         </View>
       )}
-      <View style={{ height: 12 }} />
-      <Grid>
-        <MonthChart trips={trips} />
-      </Grid>
       <Text style={s.sec}>Manevralar</Text>
       <Grid>
         <Card icon="arrow-undo" color="#5B5BE0" label="Sol Dönüşler" value={tt.left} />
