@@ -539,7 +539,7 @@ function computeBadges({ trips, cells, launches, regions }) {
 }
 // ---- Aylık sürüş özeti (paylaşılabilir kart) ----
 const monthStats = (trips, y, m) => {
-  const ts = trips.filter((t) => { const d = new Date(t.start); return d.getFullYear() === y && d.getMonth() === m; });
+  const ts = trips.filter((t) => { const d = new Date(t.start); return d.getFullYear() === y && (m == null || d.getMonth() === m); });
   if (!ts.length) return null;
   return { n: ts.length, dist: ts.reduce((a, t) => a + t.dist, 0), time: ts.reduce((a, t) => a + t.duration, 0), longest: ts.reduce((a, t) => Math.max(a, t.dist), 0), days: new Set(ts.map((t) => dayIdx(t.start))).size, score: avgScore(ts) };
 };
@@ -549,14 +549,14 @@ const MCell = ({ l, v }) => (
     <Text style={{ color: '#fff', fontSize: 24, fontWeight: '800' }}>{v}</Text>
   </View>
 );
-function MonthlyScreen({ trips, name, car, onClose }) {
+function MonthlyScreen({ trips, name, car, onClose, yearly }) {
   const W = Dimensions.get('window').width - 40, now = new Date(), shot = useRef(null);
-  const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
+  const ym = (ts) => { const d = new Date(ts); return yearly ? d.getFullYear() : d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set([ym(now), ...trips.map((t) => ym(t.start))])].sort((a, b) => b - a).slice(0, 6);
   const [sel, setSel] = useState(keys[0]), [bg, setBg] = useState(0), [photo, setPhoto] = useState(null);
   const pickBg = async () => { try { const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 }); if (!r.canceled) setPhoto(r.assets[0].uri); } catch {} };
-  const y = Math.floor(sel / 12), m = sel % 12, st = monthStats(trips, y, m), info = st && st.score != null ? scoreInfo(st.score) : null;
-  const title = new Date(y, m, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' });
+  const y = yearly ? sel : Math.floor(sel / 12), m = yearly ? null : sel % 12, st = monthStats(trips, y, m), info = st && st.score != null ? scoreInfo(st.score) : null;
+  const title = yearly ? `ApexDrive ${y}` : new Date(y, m, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' });
   const share = async () => {
     try { const uri = await captureRef(shot, { format: 'png', quality: 1 }); await Sharing.shareAsync(uri, { mimeType: 'image/png' }); }
     catch { AlertX.alert('Paylaşılamadı', 'Görsel oluşturulamadı, tekrar dene.'); }
@@ -565,13 +565,13 @@ function MonthlyScreen({ trips, name, car, onClose }) {
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40, alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%' }}><Text style={s.title}>Aylık Özet</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
-          <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}><Chips opts={keys.map((k) => [new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={sel} onPick={setSel} /></View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%' }}><Text style={s.title}>{yearly ? 'Yıllık Özet' : 'Aylık Özet'}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}><Chips opts={keys.map((k) => [yearly ? String(k) : new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={sel} onPick={setSel} /></View>
           <View ref={shot} collapsable={false} style={{ width: W, height: W * 1.25, borderRadius: 24, overflow: 'hidden', backgroundColor: THEMES[bg], padding: 24, justifyContent: 'space-between' }}>
             {photo && <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
             {photo && <View style={[StyleSheet.absoluteFill, { backgroundColor: '#0006' }]} />}
             <View>
-              <Text style={{ color: '#FFFFFFAA', fontSize: 13, fontWeight: '700', letterSpacing: 1 }}>APEXDRIVE · AYLIK ÖZET</Text>
+              <Text style={{ color: '#FFFFFFAA', fontSize: 13, fontWeight: '700', letterSpacing: 1 }}>APEXDRIVE · {yearly ? 'YILLIK' : 'AYLIK'} ÖZET</Text>
               <Text style={{ color: '#fff', fontSize: 26, fontWeight: '800', fontStyle: 'italic', marginTop: 4, textTransform: 'capitalize' }}>{title}</Text>
             </View>
             {st ? (
@@ -582,7 +582,7 @@ function MonthlyScreen({ trips, name, car, onClose }) {
                   <MCell l="Sürüş" v={st.n} /><MCell l="Süre" v={fmtDur(st.time)} /><MCell l="En uzun" v={`${st.longest.toFixed(0)} km`} /><MCell l="Sürülen gün" v={st.days} />
                 </View>
               </View>
-            ) : <Text style={{ color: '#FFFFFFAA', fontSize: 18, textAlign: 'center' }}>Bu ay sürüş yok</Text>}
+            ) : <Text style={{ color: '#FFFFFFAA', fontSize: 18, textAlign: 'center' }}>{yearly ? 'Bu yıl' : 'Bu ay'} sürüş yok</Text>}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View><Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{name}</Text>{!!car && <Text style={{ color: '#FFFFFFAA', fontSize: 13 }}>{car.brand} {car.model}</Text>}</View>
               {info && <View style={{ borderWidth: 2, borderColor: info[1], borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, alignItems: 'center' }}><Text style={{ color: info[1], fontWeight: '800', fontSize: 20 }}>{Math.round(st.score)}</Text><Text style={{ color: info[1], fontSize: 11 }}>{info[0]}</Text></View>}
@@ -1139,6 +1139,7 @@ function LaunchSection({ runs }) {
     </View>
   );
 }
+const TRIP_TAGS = ['İş', 'Tatil', 'Pist', 'Günlük', 'Gezi'];
 function ProfileEdit({ me, onAvatar, onCover, onClose }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -1166,29 +1167,22 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
     </Modal>
   );
 }
-function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete }) {
-  const [sel, setSel] = useState(null), [editing, setEditing] = useState(false), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null);
+function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onDetail }) {
+  const [sel, setSel] = useState(null), [editing, setEditing] = useState(false), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null);
   useBack(!!sel, () => setSel(null));
+  useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
   const tt = totals(trips), avgS = avgScore(trips), cv = me.cover;
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
-  const mTrips = trips.filter((t) => ym(t.start) === mk);
+  const usedTags = TRIP_TAGS.filter((g) => trips.some((t) => t.tag === g)), tf = usedTags.includes(tagF) ? tagF : null;
+  const mTrips = trips.filter((t) => ym(t.start) === mk && (!tf || t.tag === tf));
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
       <View style={{ padding: 20, paddingBottom: 0 }}>
-        <View>
-          {!!cv && (
-            <View style={{ position: 'absolute', top: -20, left: -20, right: -20, bottom: 0 }}>
-              <Image source={{ uri: cv }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-              <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.15" /><Stop offset="1" stopColor="#000" stopOpacity="0.75" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
-            </View>
-          )}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={[s.title, cv && { color: '#fff' }]}>Profil</Text>
-            <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cv ? '#0007' : C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={cv ? '#fff' : C.text} /></TouchableOpacity>
-          </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 16 }}>
+          <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cv ? '#0007' : C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={cv ? '#fff' : C.text} /></TouchableOpacity>
         </View>
         <View style={[s.row, { alignItems: 'center' }]}>
           <TouchableOpacity onPress={onAvatar}>
@@ -1201,10 +1195,10 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
         </View>
       </View>
       <View style={{ padding: 20, paddingTop: 8 }}>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        {[['info', 'speedometer', 'Sürüş bilgileri'], ['logs', 'list', 'Sürüş kayıtları']].map(([k, ic, l]) => (
-          <TouchableOpacity key={k} style={[s.card, { alignItems: 'center', paddingVertical: 16, borderWidth: 2, borderColor: ptab === k ? C.accent : 'transparent' }]} onPress={() => setPtab(k)}>
-            <Ionicons name={ic} size={24} color={C.accent} /><Text style={[s.itemTitle, { marginTop: 6 }]}>{l}</Text>
+      <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: C.line }}>
+        {[['info', 'speedometer-outline'], ['logs', 'list-outline']].map(([k, ic]) => (
+          <TouchableOpacity key={k} onPress={() => setPtab(k)} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderBottomWidth: 2, marginBottom: -1, borderBottomColor: ptab === k ? C.accent : 'transparent' }}>
+            <Ionicons name={ic} size={22} color={ptab === k ? C.accent : C.dim} />
           </TouchableOpacity>
         ))}
       </View>
@@ -1223,12 +1217,13 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
       {ptab === 'logs' && (
         <View style={{ marginTop: 4 }}>
           {keys.length > 0 && <Chips opts={keys.map((k) => [new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={mk} onPick={setMSel} />}
+          {usedTags.length > 0 && <Chips opts={[['Tümü', null], ...usedTags.map((g) => [g, g])]} val={tf} onPick={setTagF} />}
           {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
           <View style={{ marginTop: 12 }}>
             {mTrips.map((t) => (
               <TouchableOpacity key={t.id} style={s.item} onPress={() => setSel(t)}>
                 <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
-                <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s</Text>
+                <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s{t.tag ? ` • ${t.tag}` : ''}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -1774,7 +1769,7 @@ async function scheduleDaily(prefs, trips) {
 async function scheduleReminders(by, rem, vehicles) {
   try {
     const all = await Notifications.getAllScheduledNotificationsAsync();
-    await Promise.all(all.filter((n) => !/^(gas|ev)-/.test(String(n.identifier))).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+    await Promise.all(all.filter((n) => !/^(gas|ev|care)-/.test(String(n.identifier))).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
     const vs = vehicles || [], list = Object.entries(by || {}).filter(([vid, d]) => d && (!vs.length || vs.some((x) => x.id === vid)) && DOCS.some(([k]) => parseDate(d[k])));
     if (!list.length) return;
     const perm = await Notifications.requestPermissionsAsync();
@@ -1794,6 +1789,39 @@ async function scheduleReminders(by, rem, vehicles) {
         }
       }
     }
+  } catch {}
+}
+// Bakım bildirimleri: tarihe bağlı olanlar zamanlanır; km'ye bağlı olanlar (1000 km kala ve geçince) bir kez gösterilir
+async function scheduleCare(vehicles, trips) {
+  try {
+    const raw = await AsyncStorage.getItem(CARE), all = raw ? JSON.parse(raw) : {};
+    const sched = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(sched.filter((n) => String(n.identifier).startsWith('care-')).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+    const sraw = await AsyncStorage.getItem(CARE + '_sent'), sent = sraw ? JSON.parse(sraw) : {}, vs = vehicles || [], jobs = [];
+    for (const v of vs) {
+      const d = all[v.id];
+      if (!d || !d.maint || !d.maint.length) continue;
+      const odo = d.odo ? d.odo.km + Math.max(0, totals(tripsOf(trips, v.id)).dist - d.odo.at) : null, suffix = vs.length > 1 ? ` (${v.brand} ${v.model})` : '';
+      for (const m of d.maint) {
+        const st = mStatus(m, odo), title = `${m.name}${suffix}`;
+        if (m.imo > 0) {
+          const due = monthsLater(m.ldate, m.imo);
+          for (const o of [30, 7, 0]) {
+            const t = new Date(due); t.setDate(t.getDate() - o); t.setHours(9, 0, 0, 0);
+            if (t.getTime() > Date.now()) jobs.push({ id: `care-${v.id}-${m.id}-${o}`, title, body: o === 0 ? 'Bakım zamanı bugün doluyor.' : `Bakım zamanına ${o} gün kaldı.`, date: t });
+          }
+        }
+        if (st.kmLeft != null && st.kmLeft <= 1000) {
+          const key = `${v.id}-${m.id}-${m.ldate}-${st.kmLeft <= 0 ? 'o' : 's'}`;
+          if (!sent[key]) { sent[key] = 1; jobs.push({ id: `care-km-${key}`, title, body: st.kmLeft > 0 ? `Bakıma yaklaşık ${Math.round(st.kmLeft)} km kaldı.` : `Bakım kilometresi ${Math.round(-st.kmLeft)} km geçti.`, date: null }); }
+        }
+      }
+    }
+    if (!jobs.length) return;
+    const perm = await Notifications.requestPermissionsAsync();
+    if (!perm.granted) return;
+    for (const j of jobs) await Notifications.scheduleNotificationAsync({ identifier: j.id, content: { title: j.title, body: j.body }, trigger: j.date ? { type: Notifications.SchedulableTriggerInputTypes.DATE, date: j.date } : null });
+    await AsyncStorage.setItem(CARE + '_sent', JSON.stringify(sent));
   } catch {}
 }
 const fmtD = (v) => { const x = v.replace(/\D/g, '').slice(0, 8); return x.length > 4 ? `${x.slice(0, 2)}.${x.slice(2, 4)}.${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}.${x.slice(2)}` : x; };
@@ -3627,7 +3655,10 @@ const addYears = (d, n) => { const x = new Date(d); x.setFullYear(x.getFullYear(
 const fmtOut = (d) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
 
 function Detail({ t, onBack, onDelete, onUpdate }) {
-  const [sharing, setSharing] = useState(false), [sn, setSn] = useState(false);
+  const [sharing, setSharing] = useState(false), [sn, setSn] = useState(false), [note, setNote] = useState(t.note || ''), nref = useRef(note);
+  nref.current = note;
+  const saveNote = () => { const v = nref.current.trim(); if (v !== (t.note || '')) onUpdate(t.id, { note: v }); };
+  useEffect(() => () => saveNote(), []);
   const snap = async () => {
     if (t.snapped && t.raw) return onUpdate(t.id, { route: t.raw, snapped: false, raw: null });
     setSn(true);
@@ -3637,13 +3668,18 @@ function Detail({ t, onBack, onDelete, onUpdate }) {
     onUpdate(t.id, { route: r, snapped: true, raw: t.route.filter((_, i) => i % Math.ceil(t.route.length / 400) === 0) });
   };
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }}>
+    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
       <TouchableOpacity onPress={onBack}><Text style={{ color: C.accent, marginBottom: 12 }}>Geri</Text></TouchableOpacity>
       <Text style={s.h1}>{fmtDate(t.start)}</Text>
       {t.route?.length > 1 ? <ReplayBox t={t} /> : <Text style={[s.hint, { marginBottom: 12 }]}>Bu sürüşün rota kaydı, saklama süresi dolduğu için silindi.</Text>}
       {t.route?.length > 4 && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 0, marginBottom: 12 }]} onPress={snap} disabled={sn}><Text style={[s.btnText, { color: C.accent }]}>{sn ? 'Yola oturtuluyor...' : t.snapped ? 'Ham rotaya dön' : 'Rotayı yola oturt'}</Text></TouchableOpacity>}
       <SpeedDist route={t.route} />
       <TripStats t={t} />
+      <View style={[s.card, { flexBasis: undefined, marginTop: 12 }]}>
+        <Text style={s.itemSub}>Etiket</Text>
+        <Chips opts={TRIP_TAGS.map((g) => [g, g])} val={t.tag || null} onPick={(g) => onUpdate(t.id, { tag: t.tag === g ? null : g })} />
+        <TextInput style={[s.input, { marginTop: 12, minHeight: 80, textAlignVertical: 'top' }]} value={note} onChangeText={setNote} onBlur={saveNote} placeholder="Not ekle" placeholderTextColor={C.dim} maxLength={300} multiline />
+      </View>
       <TouchableOpacity style={s.btn} onPress={() => setSharing(true)}><Text style={s.btnText}>Sürüşü paylaş</Text></TouchableOpacity>
       {t.route?.length > 1 && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={() => exportGpx(t)}><Text style={[s.btnText, { color: C.accent }]}>GPX olarak dışa aktar</Text></TouchableOpacity>}
       <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={onDelete}>
@@ -3717,7 +3753,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4087,6 +4123,11 @@ function AppInner({ ready }) {
   const saveLaunch = (r) => setLaunches((p) => { const n = [r, ...p].slice(0, 200); AsyncStorage.setItem(LKEY, JSON.stringify(n)).catch(() => {}); return n; });
   useEffect(() => { if (pReady && ready) scheduleDaily(prefs, trips); }, [pReady, ready, prefs.daily, trips.length]);
   useEffect(() => {
+    if (!pReady || !ready || !profile) return;
+    const id = setTimeout(() => scheduleCare(vehicles, trips), 1500);
+    return () => clearTimeout(id);
+  }, [pReady, ready, !!profile, trips.length, vehicles.length, screen]);
+  useEffect(() => {
     if (!pReady || !ready) return;
     notifyUpdate();
     BackgroundTask.registerTaskAsync(UPD_TASK, { minimumInterval: 15 }).catch(() => {});
@@ -4154,21 +4195,28 @@ function AppInner({ ready }) {
       setDocsBy((p) => { const nd = { ...p }; delete nd[id]; return nd; });
     } }]);
   };
+  const covered = tab === 'profile' && !!profile.cover && !detailOpen;
   const TABS = [['drive', 'speedometer', 'Sürüş'], ['map', 'map', 'Harita'], ['board', 'trophy', 'Sıralama'], ['vehicle', 'car-sport', 'Araç'], ['profile', 'person', 'Profil']];
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.root}>
         <StatusBar style={C === LIGHT ? 'dark' : 'light'} />
+        {covered && (
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 160 }}>
+            <Image source={{ uri: profile.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.3" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
+          </View>
+        )}
         <View style={s.hdr}>
-          <TouchableOpacity onPress={() => { setMenu(true); loadSocial(); }} style={{ padding: 6 }}><Ionicons name="menu" size={28} color={C.text} /></TouchableOpacity>
-          <Text style={s.hdrT}>ApexDrive</Text>
+          <TouchableOpacity onPress={() => { setMenu(true); loadSocial(); }} style={{ padding: 6 }}><Ionicons name="menu" size={28} color={covered ? '#fff' : C.text} /></TouchableOpacity>
+          <Text style={[s.hdrT, covered && { color: '#fff' }]}>ApexDrive</Text>
         </View>
         <View style={{ flex: 1 }}>
           {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} />}
           {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
-          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} />}
+          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onDetail={setDetailOpen} />}
         </View>
         <View style={s.navWrap} pointerEvents="box-none">
           <View style={s.pill}>
@@ -4190,7 +4238,7 @@ function AppInner({ ready }) {
           <View style={s.dBg}>
             <View style={s.dPanel}>
               <Text style={[s.title, { marginBottom: 24 }]}>Menü</Text>
-              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['monthly', 'stats-chart', 'Aylık Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
+              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['monthly', 'stats-chart', 'Aylık Özet'], ['yearly', 'calendar', 'Yıllık Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
                 <TouchableOpacity key={k} style={s.dItem} onPress={() => { setMenu(false); setScreen(k); }}><Ionicons name={ic} size={24} color={C.accent} /><Text style={s.itemTitle}>{l}</Text>{k === 'friends' && social.incoming > 0 && <View style={{ backgroundColor: '#FF453A', borderRadius: 11, minWidth: 22, height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}><Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{social.incoming}</Text></View>}</TouchableOpacity>
               ))}
               <View style={{ flex: 1 }} />
@@ -4206,6 +4254,7 @@ function AppInner({ ready }) {
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} onClose={() => setScreen(null)} />}
+        {screen === 'yearly' && <MonthlyScreen yearly trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'care' && <CareScreen vehicle={profile.car} vid={activeV} driven={totals(vTrips).dist + (on ? live.dist : 0)} onClose={() => setScreen(null)} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
