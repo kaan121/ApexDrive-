@@ -451,6 +451,11 @@ const CAR_MAP = Object.fromEntries(`Alfa Romeo:Giulia,Giulietta,Stelvio,Tonale,M
 const YEARS = Array.from({ length: 48 }, (_, i) => String(2027 - i));
 const MOTO_MAP = Object.fromEntries(`Aprilia:RS 660,Tuono 660,RSV4,Tuono V4;Benelli:TRK 502,Leoncino 500,302R;BMW:G 310 R,F 900 R,F 900 XR,R 1250 GS,R 1300 GS,S 1000 RR,S 1000 R;CFMOTO:250NK,450SR,650NK,800MT;Ducati:Monster,Panigale V2,Panigale V4,Multistrada V4,Streetfighter V4,Scrambler,Diavel;Harley-Davidson:Sportster S,Iron 883,Street Glide,Fat Boy,Road King;Honda:CBR250R,CBR500R,CBR650R,CBR1000RR,CB650R,CB125R,Africa Twin,PCX,Forza 350,Transalp;Husqvarna:Svartpilen 401,Vitpilen 401,Norden 901;Kawasaki:Ninja 250,Ninja 400,Ninja 650,ZX-6R,ZX-10R,Z650,Z900,Versys 650,Versys 1000;KTM:Duke 125,Duke 390,Duke 790,Duke 890,RC 390,390 Adventure,1290 Super Duke R;Kymco:Agility,Downtown,Xciting;Moto Guzzi:V7,V85 TT;MV Agusta:Brutale 800,F3;Royal Enfield:Classic 350,Himalayan,Interceptor 650,Continental GT 650,Meteor 350;Suzuki:GSX-R600,GSX-R750,GSX-R1000,GSX-S750,GSX-S1000,V-Strom 650,V-Strom 1050,Hayabusa,Burgman 400;SYM:Symphony,Joyride,Maxsym;Triumph:Street Triple,Speed Triple,Trident 660,Tiger 900,Tiger 1200,Bonneville T120,Daytona 660;Vespa:Primavera,GTS 300,Sprint;Yamaha:R25,R3,R6,R1,MT-03,MT-07,MT-09,Tracer 9,XMAX,NMAX,Tenere 700`.split(';').map((x) => { const [b, m] = x.split(':'); return [b, m.split(',')]; }));
 
+// Yaklaşık depo hacmi (L) ve ortalama tüketim (L/100 km): model sınıfı ortalamaları. E = elektrikli (yakıt yok)
+const FSEG = { a: [35, 5.5], b: [45, 6], c: [50, 6.5], d: [58, 7], e: [65, 8], s: [50, 7], m: [58, 8], l: [72, 10], p: [60, 11], v: [75, 9], x: [6, 2.3], y: [12, 3], n: [15, 4], q: [16, 5], r: [17, 6.5], t: [20, 5.5], k: [14, 6], z: [12, 4] };
+const fuelSeg = (map, str) => Object.fromEntries(str.split(';').map((x) => { const [b, c] = x.split(':'); return [b, Object.fromEntries(map[b].map((m, i) => [m, c[i]]))]; }));
+const FUEL_CAR = fuelSeg(CAR_MAP, `Alfa Romeo:dcmsb;Audi:bcddesmmlppp;BMW:ccddemmlpppp;Chevrolet:bcmpp;Citroën:bcdbc;Cupra:mcE;Dacia:sbbcE;Fiat:ccbavac;Ford:bcdmspvb;Honda:cbdbms;Hyundai:abccsmsE;Jeep:smll;Kia:abcmlsE;Land Rover:llml;Mazda:bcdsmp;Mercedes-Benz:cdelcmmp;Mini:bs;Mitsubishi:csvm;Nissan:bsmmpp;Opel:bcdssm;Peugeot:bbccdsm;Porsche:plmeE;Renault:bcbsmmbcdm;Seat:bcsm;Škoda:bccdsml;Subaru:cpms;Suzuki:bsss;Tesla:EEEE;Toyota:bccsmvpp;Togg:E;Volkswagen:bcdcmsdc;Volvo:decsml`), FUEL_MOTO = fuelSeg(MOTO_MAP, `Aprilia:qqrr;Benelli:tnn;BMW:yqqttrr;CFMOTO:ynqt;Ducati:qqrtrqk;Harley-Davidson:kkkkk;Honda:ynqrqytxzt;Husqvarna:nnt;Kawasaki:ynqqrqrtt;KTM:ynqqnnr;Kymco:xzz;Moto Guzzi:kt;MV Agusta:qq;Royal Enfield:nnqqn;Suzuki:qqrqrttrz;SYM:xzz;Triumph:qrqttqq;Vespa:xzx;Yamaha:yyqryqqtzxt`);
+const fuelDefaults = (v) => { const g = v && (v.vtype === 'moto' ? FUEL_MOTO : FUEL_CAR)[v.brand], q = g && FSEG[g[v.model]]; return q ? { tank: q[0], cons: q[1] } : null; };
 function Picker({ title, options, onPick, onClose }) {
   const [q, setQ] = useState('');
   const t = q.trim(), list = options.filter((x) => x.toLowerCase().includes(t.toLowerCase()));
@@ -549,10 +554,10 @@ const MCell = ({ l, v }) => (
     <Text style={{ color: '#fff', fontSize: 24, fontWeight: '800' }}>{v}</Text>
   </View>
 );
-function MonthlyScreen({ trips, name, car, onClose, yearly }) {
+function MonthlyScreen({ trips, name, car, onClose }) {
   const W = Dimensions.get('window').width - 40, now = new Date(), shot = useRef(null);
-  const ym = (ts) => { const d = new Date(ts); return yearly ? d.getFullYear() : d.getFullYear() * 12 + d.getMonth(); };
-  const keys = [...new Set([ym(now), ...trips.map((t) => ym(t.start))])].sort((a, b) => b - a).slice(0, 6);
+  const keysOf = (yr) => { const ym = (ts) => { const d = new Date(ts); return yr ? d.getFullYear() : d.getFullYear() * 12 + d.getMonth(); }; return [...new Set([ym(now), ...trips.map((t) => ym(t.start))])].sort((a, b) => b - a).slice(0, 6); };
+  const [yearly, setYearly] = useState(false), keys = keysOf(yearly);
   const [sel, setSel] = useState(keys[0]), [bg, setBg] = useState(0), [photo, setPhoto] = useState(null);
   const pickBg = async () => { try { const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 }); if (!r.canceled) setPhoto(r.assets[0].uri); } catch {} };
   const y = yearly ? sel : Math.floor(sel / 12), m = yearly ? null : sel % 12, st = monthStats(trips, y, m), info = st && st.score != null ? scoreInfo(st.score) : null;
@@ -565,7 +570,8 @@ function MonthlyScreen({ trips, name, car, onClose, yearly }) {
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40, alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%' }}><Text style={s.title}>{yearly ? 'Yıllık Özet' : 'Aylık Özet'}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%' }}><Text style={s.title}>Özet</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <View style={{ alignSelf: 'flex-start' }}><Chips opts={[['Aylık', false], ['Yıllık', true]]} val={yearly} onPick={(v) => { setYearly(v); setSel(keysOf(v)[0]); }} /></View>
           <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}><Chips opts={keys.map((k) => [yearly ? String(k) : new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={sel} onPick={setSel} /></View>
           <View ref={shot} collapsable={false} style={{ width: W, height: W * 1.25, borderRadius: 24, overflow: 'hidden', backgroundColor: THEMES[bg], padding: 24, justifyContent: 'space-between' }}>
             {photo && <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
@@ -660,6 +666,11 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
       const ld = f.ldate ? parseDate(f.ldate) : new Date();
       if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
       save({ ...d, maint: [...d.maint, { id: 'm' + Date.now(), name, ikm, imo, lkm, ldate: ld.getTime() }] });
+    } else if (f.t === 'cfg') {
+      const c = toNum(f.cons), t = toNum(f.tank), p = toNum(f.price);
+      if ([c, t, p].some((x) => x != null && x <= 0)) return AlertX.alert('Geçersiz değer', 'Değerler sıfırdan büyük olmalı.');
+      const df = dflt || {};
+      save({ ...d, cfg: { cons: c === df.cons ? null : c, tank: t === df.tank ? null : t, price: p } });
     } else {
       const liters = toNum(f.liters), price = toNum(f.price) || 0, km = toNum(f.km) ?? odoNow;
       if (!liters || liters <= 0) return AlertX.alert('Eksik bilgi', 'Kaç litre aldığını yaz.');
@@ -677,6 +688,8 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
     const first = fulls[0], last = fulls[fulls.length - 1], seg = fuel.filter((f) => f.t > first.t && f.t <= last.t), dist = last.km - first.km;
     if (dist > 0) { cons = (seg.reduce((a, f) => a + f.liters, 0) / dist) * 100; cpk = seg.reduce((a, f) => a + f.price, 0) / dist; }
   }
+  const dflt = fuelDefaults(vehicle), cfg = d.cfg || {}, consSet = cfg.cons ?? (dflt ? dflt.cons : null), tankSet = cfg.tank ?? (dflt ? dflt.tank : null), priceSet = cfg.price ?? null;
+  const consUsed = cons ?? consSet, kmCost = cpk ?? (consUsed != null && priceSet ? (consUsed / 100) * priceSet : null), estCost = consUsed != null && priceSet ? ((driven * consUsed) / 100) * priceSet : null;
   if (all === null) return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}><View style={s.center}><ActivityIndicator color={C.accent} /></View></SafeAreaView></Modal>;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -716,10 +729,19 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
               <Grid>
                 <Card icon="cash" color="#34C759" label="Toplam harcama" value={fmtMoney(totalCost)} />
                 <Card icon="water" color={C.accent} label="Toplam yakıt" value={totalL.toFixed(0)} unit="L" />
-                <Card icon="speedometer" color={C.warn} label="Ort. tüketim" value={cons != null ? cons.toFixed(1) : '—'} unit="L/100 km" />
-                <Card icon="navigate" color="#BF5AF2" label="Maliyet" value={cpk != null ? cpk.toFixed(2) : '—'} unit="₺/km" />
+                <Card icon="speedometer" color={C.warn} label={cons != null ? 'Ort. tüketim' : 'Ort. tüketim (tahmini)'} value={consUsed != null ? consUsed.toFixed(1) : '—'} unit="L/100 km" />
+                <Card icon="navigate" color="#BF5AF2" label="Maliyet" value={kmCost != null ? kmCost.toFixed(2) : '—'} unit="₺/km" />
+                <Card wide icon="calculator-outline" color="#34C759" label={`Tahmini yakıt maliyeti · ${driven.toFixed(0)} km`} value={estCost != null ? fmtMoney(estCost) : '—'} />
               </Grid>
-              {cons == null && <Text style={[s.hint, { textAlign: 'left' }]}>Ortalama tüketim için en az iki kez "dolu depo" ve kilometre ile kayıt ekle.</Text>}
+              {cons == null && <Text style={[s.hint, { textAlign: 'left' }]}>Tüketim şu an aşağıdaki ayardan alınıyor. En az iki kez "dolu depo" ve kilometre ile kayıt eklersen gerçek tüketimin kullanılır.</Text>}
+              {priceSet == null && <Text style={[s.hint, { textAlign: 'left' }]}>Tahmini maliyet için aşağıdan litre fiyatını gir.</Text>}
+              <Text style={s.sec}>Yakıt ayarları</Text>
+              <TouchableOpacity style={s.item} onPress={() => setForm({ t: 'cfg', cons: consSet != null ? String(consSet) : '', tank: tankSet != null ? String(tankSet) : '', price: priceSet != null ? String(priceSet) : '' })}>
+                {[['Ortalama tüketim', consSet, 'L/100 km', 'cons'], ['Depo hacmi', tankSet, 'L', 'tank'], ['Litre fiyatı', priceSet, '₺', 'price']].map(([l, v, u, k]) => (
+                  <View key={k} style={s.lcRow}><Text style={s.itemSub}>{l}</Text><Text style={s.itemTitle}>{v != null ? `${v} ${u}` : '—'}{v != null && cfg[k] == null && dflt && dflt[k] != null ? ' · model ort.' : ''}</Text></View>
+                ))}
+                <Text style={[s.itemSub, { marginTop: 6 }]}>{dflt ? 'Model sınıfı ortalamasıdır, yanlışsa dokunup düzelt.' : 'Bu model için ortalama yok, dokunup kendin gir.'}</Text>
+              </TouchableOpacity>
               <Text style={s.sec}>Kayıtlar</Text>
               {fuel.length === 0 && <Text style={s.hint}>Henüz yakıt kaydı yok.</Text>}
               {[...fuel].reverse().map((f) => (
@@ -739,7 +761,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
               <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '90%' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'odo' ? 'Güncel kilometre' : form.t === 'maint' ? 'Bakım ekle' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'odo' ? 'Güncel kilometre' : form.t === 'maint' ? 'Bakım ekle' : form.t === 'cfg' ? 'Yakıt ayarları' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
                 <ScrollView keyboardShouldPersistTaps="handled">
                   {form.t === 'odo' && <TextInput style={[s.input, { marginTop: 4 }]} value={form.km} onChangeText={(v) => set('km', v.replace(/\D/g, ''))} placeholder="Kilometre saatindeki değer" placeholderTextColor={C.dim} keyboardType="number-pad" />}
                   {form.t === 'maint' && (
@@ -749,6 +771,13 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.imo} onChangeText={(v) => set('imo', v.replace(/\D/g, ''))} placeholder="Kaç ayda bir? (boş bırakabilirsin)" placeholderTextColor={C.dim} keyboardType="number-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.lkm} onChangeText={(v) => set('lkm', v.replace(/\D/g, ''))} placeholder={`Son yapıldığı km (boşsa ${odoNow != null ? Math.round(odoNow) : '—'})`} placeholderTextColor={C.dim} keyboardType="number-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.ldate} onChangeText={(v) => set('ldate', fmtD(v))} placeholder="Son yapıldığı tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
+                    </View>
+                  )}
+                  {form.t === 'cfg' && (
+                    <View>
+                      {[['cons', 'Ortalama tüketim (L/100 km)'], ['tank', 'Depo hacmi (L)'], ['price', 'Litre fiyatı (₺)']].map(([k, l]) => (
+                        <View key={k}><Text style={[s.itemSub, { marginTop: 10 }]}>{l}</Text><TextInput style={[s.input, { marginTop: 4 }]} value={form[k]} onChangeText={(v) => set(k, v)} placeholderTextColor={C.dim} keyboardType="decimal-pad" /></View>
+                      ))}
                     </View>
                   )}
                   {form.t === 'fuel' && (
@@ -4204,7 +4233,7 @@ function AppInner({ ready }) {
         {covered && (
           <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 160 }}>
             <Image source={{ uri: profile.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.3" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
+            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.08" /><Stop offset="0.6" stopColor={C.bg} stopOpacity="0.2" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
           </View>
         )}
         <View style={s.hdr}>
@@ -4238,7 +4267,7 @@ function AppInner({ ready }) {
           <View style={s.dBg}>
             <View style={s.dPanel}>
               <Text style={[s.title, { marginBottom: 24 }]}>Menü</Text>
-              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['monthly', 'stats-chart', 'Aylık Özet'], ['yearly', 'calendar', 'Yıllık Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
+              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['monthly', 'stats-chart', 'Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
                 <TouchableOpacity key={k} style={s.dItem} onPress={() => { setMenu(false); setScreen(k); }}><Ionicons name={ic} size={24} color={C.accent} /><Text style={s.itemTitle}>{l}</Text>{k === 'friends' && social.incoming > 0 && <View style={{ backgroundColor: '#FF453A', borderRadius: 11, minWidth: 22, height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}><Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{social.incoming}</Text></View>}</TouchableOpacity>
               ))}
               <View style={{ flex: 1 }} />
@@ -4254,7 +4283,6 @@ function AppInner({ ready }) {
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} onClose={() => setScreen(null)} />}
-        {screen === 'yearly' && <MonthlyScreen yearly trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'care' && <CareScreen vehicle={profile.car} vid={activeV} driven={totals(vTrips).dist + (on ? live.dist : 0)} onClose={() => setScreen(null)} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
