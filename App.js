@@ -197,6 +197,7 @@ async function hideRecNotice() {
 }
 
 // ---- Otomatik sürüş (Android): yerel modül telefon "araçta" olunca konumu kendisi kaydeder, uygulama bitmiş sürüşleri içe alır ----
+const WG = (() => { try { return Platform.OS === 'android' ? requireNativeModule('ApexWidget') : null; } catch { return null; } })();
 const ND = (() => { try { return Platform.OS === 'android' ? requireNativeModule('ApexDrive') : null; } catch { return null; } })();
 // Sürüş kaydını sürüş listesindeki kayda çevirir (canlı ve yarım kalan sürüşlerle aynı biçim)
 const setBusy = (v) => { if (ND) ND.setBusy(v).catch(() => {}); }; // yerel modül: uygulama sürüş kaydederken yeni otomatik kayıt başlamasın
@@ -398,13 +399,16 @@ const syncProfile = (p, trips) => {
 
 // ---- Bileşenler ----
 const Grid = ({ children }) => <View style={s.grid}>{children}</View>;
-const Card = ({ icon, color, label, value, unit, wide }) => (
-  <View style={[s.card, wide && { flexBasis: '100%' }]}>
-    <Ionicons name={icon} size={26} color={color} />
-    <Text style={s.cLabel}>{label}</Text>
-    <Text style={s.cValue}>{value}{unit ? <Text style={s.cUnit}> {unit}</Text> : null}</Text>
-  </View>
-);
+const Card = ({ icon, color, label, value, unit, wide, onPress }) => {
+  const Wrap = onPress ? TouchableOpacity : View;
+  return (
+    <Wrap style={[s.card, wide && { flexBasis: '100%' }]} {...(onPress ? { onPress } : {})}>
+      <Ionicons name={icon} size={26} color={color} />
+      <Text style={s.cLabel}>{label}</Text>
+      <Text style={s.cValue}>{value}{unit ? <Text style={s.cUnit}> {unit}</Text> : null}</Text>
+    </Wrap>
+  );
+};
 
 function TripStats({ t }) {
   return (
@@ -748,10 +752,10 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
       if (f.date) ld.setHours(12, 0, 0, 0);
       save({ ...d, exp: [...(d.exp || []), { id: 'e' + Date.now(), t: ld.getTime(), cat: f.cat, amount, note: f.note.trim() }] });
     } else if (f.t === 'cfg') {
-      const c = toNum(f.cons), t = toNum(f.tank), p = toNum(f.price);
-      if ([c, t, p].some((x) => x != null && x <= 0)) return AlertX.alert('Geçersiz değer', 'Değerler sıfırdan büyük olmalı.');
-      const df = dflt || {};
-      save({ ...d, cfg: { cons: c === df.cons ? null : c, tank: t === df.tank ? null : t, price: p === autoP ? null : p } });
+      const x = toNum(f.v);
+      if (x != null && x <= 0) return AlertX.alert('Geçersiz değer', 'Değer sıfırdan büyük olmalı.');
+      const ref = { cons: dflt && dflt.cons, tank: dflt && dflt.tank, price: autoP }[f.k];
+      save({ ...d, cfg: { ...(d.cfg || {}), [f.k]: x == null || x === ref ? null : x } });
     } else {
       const liters = toNum(f.liters), price = toNum(f.price) || 0, km = toNum(f.km) ?? odoNow;
       if (!liters || liters <= 0) return AlertX.alert('Eksik bilgi', 'Kaç litre aldığını yaz.');
@@ -809,22 +813,17 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
           )}
           {tab === 'fuel' && (
             <View style={{ marginTop: 14 }}>
+              <TouchableOpacity style={[s.btn, { marginTop: 0, marginBottom: 12 }]} onPress={() => setForm({ t: 'fuel', liters: '', price: '', km: '', full: true })}><Text style={s.btnText}>Yakıt ekle</Text></TouchableOpacity>
               <Grid>
                 <Card icon="cash" color="#34C759" label="Toplam harcama" value={fmtMoney(totalCost)} />
                 <Card icon="water" color={C.accent} label="Toplam yakıt" value={totalL.toFixed(0)} unit="L" />
-                <Card icon="speedometer" color={C.warn} label={cons != null ? 'Ort. tüketim' : 'Ort. tüketim (tahmini)'} value={consUsed != null ? consUsed.toFixed(1) : '—'} unit="L/100 km" />
+                <Card onPress={() => setForm({ t: 'cfg', k: 'cons', v: consSet != null ? String(consSet) : '' })} icon="speedometer" color={C.warn} label={cons != null ? 'Ort. tüketim' : 'Ort. tüketim (tahmini)'} value={consUsed != null ? consUsed.toFixed(1) : '—'} unit="L/100 km" />
                 <Card icon="navigate" color="#BF5AF2" label="Maliyet" value={kmCost != null ? kmCost.toFixed(2) : '—'} unit="₺/km" />
-                <Card wide icon="calculator-outline" color="#34C759" label={`Tahmini yakıt maliyeti · ${driven.toFixed(0)} km`} value={estCost != null ? fmtMoney(estCost) : '—'} />
+                <Card onPress={() => setForm({ t: 'cfg', k: 'price', v: priceSet != null ? String(priceSet) : '' })} icon="calculator-outline" color="#34C759" label={`Tahmini maliyet · ${driven.toFixed(0)} km`} value={estCost != null ? fmtMoney(estCost) : '—'} />
+                <Card onPress={() => setForm({ t: 'cfg', k: 'tank', v: tankSet != null ? String(tankSet) : '' })} icon="color-fill-outline" color={C.accent} label="Depo hacmi" value={tankSet != null ? String(tankSet) : '—'} unit="L" />
               </Grid>
-              {cons == null && <Text style={[s.hint, { textAlign: 'left' }]}>Tüketim şu an aşağıdaki ayardan alınıyor. En az iki kez "dolu depo" ve kilometre ile kayıt eklersen gerçek tüketimin kullanılır.</Text>}
-              {priceSet == null ? <Text style={[s.hint, { textAlign: 'left' }]}>Tahmini maliyet için aşağıdan litre fiyatını gir.</Text> : cfg.price == null ? <Text style={[s.hint, { textAlign: 'left' }]}>Litre fiyatı son yakıt kaydından alındı ({priceSet} ₺/L).</Text> : null}
-              <Text style={s.sec}>Yakıt ayarları</Text>
-              <TouchableOpacity style={s.item} onPress={() => setForm({ t: 'cfg', cons: consSet != null ? String(consSet) : '', tank: tankSet != null ? String(tankSet) : '', price: priceSet != null ? String(priceSet) : '' })}>
-                {[['Ortalama tüketim', consSet, 'L/100 km', 'cons'], ['Depo hacmi', tankSet, 'L', 'tank'], ['Litre fiyatı', priceSet, '₺', 'price']].map(([l, v, u, k]) => (
-                  <View key={k} style={s.lcRow}><Text style={s.itemSub}>{l}</Text><Text style={s.itemTitle}>{v != null ? `${v} ${u}` : '—'}{v != null && cfg[k] == null && dflt && dflt[k] != null ? ' · model ort.' : ''}</Text></View>
-                ))}
-                <Text style={[s.itemSub, { marginTop: 6 }]}>{dflt ? 'Model sınıfı ortalamasıdır, yanlışsa dokunup düzelt.' : 'Bu model için ortalama yok, dokunup kendin gir.'}</Text>
-              </TouchableOpacity>
+              {cons == null && <Text style={[s.hint, { textAlign: 'left' }]}>Tüketim, dolu depo kaydın olana kadar model ortalamasıdır. Kartına dokunup düzeltebilirsin.</Text>}
+              {priceSet == null ? <Text style={[s.hint, { textAlign: 'left' }]}>Tahmini maliyet için maliyet kartına dokunup litre fiyatını gir.</Text> : cfg.price == null ? <Text style={[s.hint, { textAlign: 'left' }]}>Litre fiyatı son yakıt kaydından alındı ({priceSet} ₺/L).</Text> : null}
               <Text style={s.sec}>Kayıtlar</Text>
               {fuel.length === 0 && <Text style={s.hint}>Henüz yakıt kaydı yok.</Text>}
               {[...fuel].reverse().map((f) => (
@@ -836,7 +835,6 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                   <TouchableOpacity onPress={() => del('fuel', f.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
                 </View>
               ))}
-              <TouchableOpacity style={s.btn} onPress={() => setForm({ t: 'fuel', liters: '', price: '', km: '', full: true })}><Text style={s.btnText}>Yakıt ekle</Text></TouchableOpacity>
             </View>
           )}
           {tab === 'exp' && (
@@ -864,7 +862,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
               <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '90%' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'odo' ? 'Güncel kilometre' : form.t === 'maint' ? 'Bakım ekle' : form.t === 'cfg' ? 'Yakıt ayarları' : form.t === 'exp' ? 'Masraf ekle' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'odo' ? 'Güncel kilometre' : form.t === 'maint' ? 'Bakım ekle' : form.t === 'cfg' ? { cons: 'Ortalama tüketim', tank: 'Depo hacmi', price: 'Litre fiyatı' }[form.k] : form.t === 'exp' ? 'Masraf ekle' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
                 <ScrollView keyboardShouldPersistTaps="handled">
                   {form.t === 'odo' && <TextInput style={[s.input, { marginTop: 4 }]} value={form.km} onChangeText={(v) => set('km', v.replace(/\D/g, ''))} placeholder="Kilometre saatindeki değer" placeholderTextColor={C.dim} keyboardType="number-pad" />}
                   {form.t === 'maint' && (
@@ -884,13 +882,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.date} onChangeText={(v) => set('date', fmtD(v))} placeholder="Tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
                     </View>
                   )}
-                  {form.t === 'cfg' && (
-                    <View>
-                      {[['cons', 'Ortalama tüketim (L/100 km)'], ['tank', 'Depo hacmi (L)'], ['price', 'Litre fiyatı (₺)']].map(([k, l]) => (
-                        <View key={k}><Text style={[s.itemSub, { marginTop: 10 }]}>{l}</Text><TextInput style={[s.input, { marginTop: 4 }]} value={form[k]} onChangeText={(v) => set(k, v)} placeholderTextColor={C.dim} keyboardType="decimal-pad" /></View>
-                      ))}
-                    </View>
-                  )}
+                  {form.t === 'cfg' && <TextInput style={[s.input, { marginTop: 4 }]} value={form.v} onChangeText={(v) => set('v', v)} placeholder={{ cons: 'L/100 km', tank: 'Litre', price: '₺ / litre' }[form.k]} placeholderTextColor={C.dim} keyboardType="decimal-pad" autoFocus />}
                   {form.t === 'fuel' && (
                     <View>
                       <TextInput style={[s.input, { marginTop: 4 }]} value={form.liters} onChangeText={(v) => set('liters', v)} placeholder="Litre" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
@@ -1984,6 +1976,29 @@ async function scheduleCare(vehicles, trips) {
     if (!perm.granted) return;
     for (const j of jobs) await Notifications.scheduleNotificationAsync({ identifier: j.id, content: { title: j.title, body: j.body }, trigger: j.date ? { type: Notifications.SchedulableTriggerInputTypes.DATE, date: j.date } : null });
     await AsyncStorage.setItem(CARE + '_sent', JSON.stringify(sent));
+  } catch {}
+}
+// Ana ekran widget'ı: bu ayki km ve en yakın bakım. Veriyi yerel modüle yazar, modül widget'ı günceller
+async function pushWidget(profile, trips) {
+  try {
+    if (!WG || !profile) return;
+    const mk = monthKey(new Date()), km = trips.filter((t) => monthKey(new Date(t.start)) === mk).reduce((a, t) => a + t.dist, 0), vid = profile.vid || 'v0', car = profile.car;
+    const raw = await AsyncStorage.getItem(CARE), d = (raw ? JSON.parse(raw) : {})[vid];
+    const odo = d && d.odo ? d.odo.km + Math.max(0, totals(tripsOf(trips, vid)).dist - d.odo.at) : null;
+    let worst = null;
+    ((d && d.maint) || []).forEach((m) => {
+      const st = mStatus(m, odo);
+      if (st.kmLeft == null && st.daysLeft == null) return;
+      const sc = Math.min(st.kmLeft != null ? st.kmLeft / 1000 : 99, st.daysLeft != null ? st.daysLeft / 30 : 99);
+      if (!worst || sc < worst.sc) worst = { m, st, sc };
+    });
+    let care = 'Yaklaşan bakım yok', color = '#9A9AA3';
+    if (worst) {
+      const { m, st } = worst, byKm = st.kmLeft != null && (st.daysLeft == null || st.kmLeft / 1000 <= st.daysLeft / 30);
+      const part = byKm ? (st.kmLeft > 0 ? `${Math.round(st.kmLeft)} km kaldı` : `${Math.round(-st.kmLeft)} km geçti`) : st.daysLeft > 0 ? `${st.daysLeft} gün kaldı` : `${-st.daysLeft} gün geçti`;
+      care = `${m.name} · ${part}`; color = st.col;
+    }
+    WG.setData(`${km < 100 ? km.toFixed(1) : Math.round(km)} km`, car ? `${car.brand} ${car.model}` : '', care, color);
   } catch {}
 }
 const fmtD = (v) => { const x = v.replace(/\D/g, '').slice(0, 8); return x.length > 4 ? `${x.slice(0, 2)}.${x.slice(2, 4)}.${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}.${x.slice(2)}` : x; };
@@ -3090,13 +3105,41 @@ function EventsSheet({ club, me, staff, evs, reload, onClose }) {
     </Modal>
   );
 }
+function ClubRank({ club, mem, me, onClose }) {
+  const nk = monthKey(new Date()), [tab, setTab] = useState('in'), [lg, setLg] = useState(null);
+  useEffect(() => { if (tab === 'lig' && lg === null) rpc('club_league', { p_month: nk }).then((j) => setLg(Array.isArray(j) ? j : 'err')); }, [tab]);
+  const list = mem.map((m) => ({ u: m.username, km: m.month_key === nk ? m.month_km || 0 : 0 })).sort((a, b) => b.km - a.km);
+  const row = (key, rank, title, sub, km, mine) => (
+    <View key={key} style={[s.item, { flexDirection: 'row', alignItems: 'center' }, mine && { borderWidth: 1, borderColor: C.accent }]}>
+      <Text style={s.rank}>{rank}</Text>
+      <View style={{ flex: 1 }}><Text style={s.itemTitle}>{title}</Text>{!!sub && <Text style={s.itemSub}>{sub}</Text>}</View>
+      <Text style={s.itemTitle}>{km.toFixed(1)} <Text style={s.itemSub}>km</Text></Text>
+    </View>
+  );
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Sıralama</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <Text style={s.itemSub}>{club.name}</Text>
+          <Chips opts={[['Kulüp içi', 'in'], ['Kulüpler arası lig', 'lig']]} val={tab} onPick={setTab} />
+          <Text style={[s.itemSub, { marginVertical: 12 }]}>{"Bu ayın km sıralaması. Her ayın 1'inde sıfırlanır."}</Text>
+          {tab === 'in' && list.map((x, i) => row(x.u, i + 1, x.u, '', x.km, x.u === me.username))}
+          {tab === 'lig' && lg === null && <ActivityIndicator color={C.accent} />}
+          {tab === 'lig' && lg === 'err' && <Text style={s.hint}>Lig yüklenemedi. Sunucuda kulüp ligi güncellemesi (SQL) eksik olabilir.</Text>}
+          {tab === 'lig' && Array.isArray(lg) && lg.map((c, i) => row(c.club_id, i + 1, c.name, `${c.members} üye`, c.km || 0, String(c.club_id) === String(club.id)))}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
 function ClubView({ club: club0, me, onBack }) {
   const [club, setClub] = useState(club0), [mem, setMem] = useState([]), [posts, setPosts] = useState([]), [pin, setPin] = useState(null), [txt, setTxt] = useState(''), [edit, setEdit] = useState(null);
   const [stk, setStk] = useState(false), [att, setAtt] = useState(false), [set, setSet] = useState(false), [big, setBig] = useState(null), [hl, setHl] = useState(null), [limit, setLimit] = useState(60), [jump, setJump] = useState(null);
   const [bg, setBgState] = useState(null), bgKey = '@apexdrive_chatbg_' + club0.id;
   useEffect(() => { AsyncStorage.getItem(bgKey).then((v) => v && setBgState(JSON.parse(v))).catch(() => {}); }, []);
   const setBg = (b) => { setBgState(b); if (b) AsyncStorage.setItem(bgKey, JSON.stringify(b)).catch(() => {}); else AsyncStorage.removeItem(bgKey).catch(() => {}); };
-  const listRef = useRef(null), kb = useKbd(), [evs, setEvs] = useState({ up: [], past: [], rs: [], err: false }), [evOpen, setEvOpen] = useState(false);
+  const listRef = useRef(null), kb = useKbd(), [evs, setEvs] = useState({ up: [], past: [], rs: [], err: false }), [evOpen, setEvOpen] = useState(false), [rank, setRank] = useState(false);
   const staff = club.owner === me.username || mem.some((m) => m.username === me.username && m.role === 'admin');
   const isM = mem.some((m) => m.username === me.username) || club.owner === me.username;
   const load = async () => {
@@ -3104,7 +3147,7 @@ function ClubView({ club: club0, me, onBack }) {
       let r = await api(`club_members?club_id=eq.${club.id}&select=username,role`);
       if (!r.ok) r = await api(`club_members?club_id=eq.${club.id}&select=username`);
       const ms = await r.json(), ns = Array.isArray(ms) ? ms.map((m) => m.username) : [];
-      const pr = ns.length ? await (await api(`profiles?username=in.(${ns.map(encodeURIComponent).join(',')})&select=username,total_km,car_brand,car_model`)).json() : [];
+      const pr = ns.length ? await (await api(`profiles?username=in.(${ns.map(encodeURIComponent).join(',')})&select=username,total_km,month_km,month_key,car_brand,car_model`)).json() : [];
       setMem(ns.length ? ms.map((m) => ({ ...m, ...((Array.isArray(pr) ? pr : []).find((p) => p.username === m.username) || {}) })).sort((a, b) => (b.total_km || 0) - (a.total_km || 0)) : []);
       const base = `club_posts?club_id=eq.${club.id}&order=created_at.desc&limit=${limit}`;
       let q = await api(`${base}&select=id,username,body,created_at,kind,meta,pinned_at`);
@@ -3237,6 +3280,7 @@ function ClubView({ club: club0, me, onBack }) {
           <Av club={club} size={40} />
           <View style={{ flex: 1 }}><Text style={s.itemTitle} numberOfLines={1}>{club.name}</Text><Text style={s.itemSub}>{mem.length} üye</Text></View>
         </TouchableOpacity>
+        <TouchableOpacity onPress={() => setRank(true)} style={{ padding: 6 }}><Ionicons name="trophy-outline" size={24} color={C.text} /></TouchableOpacity>
         {isM && <TouchableOpacity onPress={() => setEvOpen(true)} style={{ padding: 6 }}><Ionicons name="calendar-outline" size={24} color={C.text} /></TouchableOpacity>}
         <TouchableOpacity onPress={() => setSet(true)} style={{ padding: 6 }}><Ionicons name="settings-outline" size={24} color={C.text} /></TouchableOpacity>
       </View>
@@ -3307,6 +3351,7 @@ function ClubView({ club: club0, me, onBack }) {
       )}
       {stk && <StickerSheet onClose={() => setStk(false)} onPick={(r) => { setStk(false); send(r); }} />}
       {set && <ClubSettings club={club} me={me} mem={mem} setClub={setClub} bg={bg} setBg={setBg} onClose={() => setSet(false)} onChanged={load} onLeft={() => { setSet(false); onBack(); }} />}
+      {rank && <ClubRank club={club} mem={mem} me={me} onClose={() => setRank(false)} />}
       {evOpen && <EventsSheet club={club} me={me} staff={staff} evs={evs} reload={loadEvents} onClose={() => setEvOpen(false)} />}
       {big && <Gallery items={big.items} start={big.i} onClose={() => setBig(null)} />}
     </View>
@@ -3363,8 +3408,57 @@ const PersonRow = ({ name, line, right }) => (
   </View>
 );
 const lineOf = (x) => [x.car_brand ? `${x.car_brand} ${x.car_model}` : null, x.total_km != null ? `${Math.round(x.total_km)} km` : null].filter(Boolean).join(' · ');
+function CompareSheet({ me, other, onClose }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    (async () => {
+      try {
+        const sel = 'username,total_km,top_speed,avg_speed,trips,month_km,month_key,car_brand,car_model', q = `username=in.(${[me, other].map(encodeURIComponent).join(',')})`;
+        let r = await api(`profiles?${q}&select=${sel},avg_score,month_score`);
+        if (!r.ok) r = await api(`profiles?${q}&select=${sel}`);
+        const j = await r.json();
+        setRows(Array.isArray(j) ? j : 'err');
+      } catch { setRows('err'); }
+    })();
+  }, []);
+  const nk = monthKey(new Date()), A = (Array.isArray(rows) && rows.find((x) => x.username === me)) || {}, B = (Array.isArray(rows) && rows.find((x) => x.username === other)) || {};
+  const mo = (p, k) => (p.month_key === nk ? p[k] || 0 : 0);
+  const lines = [['Bu ay km', mo(A, 'month_km'), mo(B, 'month_km'), 1], ['Bu ay puan', mo(A, 'month_km') > 0 ? A.month_score : null, mo(B, 'month_km') > 0 ? B.month_score : null, 0], ['Toplam km', A.total_km, B.total_km, 1], ['Top speed (km/s)', A.top_speed, B.top_speed, 0], ['Ort. hız (km/s)', A.avg_speed, B.avg_speed, 0], ['Sürüş sayısı', A.trips, B.trips, 0], ['Ort. puan', A.avg_score, B.avg_score, 0]];
+  const f = (v, n) => (v == null ? '—' : Number(v).toFixed(n));
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Karşılaştır</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          {rows === null && <ActivityIndicator color={C.accent} />}
+          {rows === 'err' && <Text style={s.hint}>Veriler alınamadı. İnternetini kontrol et.</Text>}
+          {Array.isArray(rows) && (
+            <View style={s.card}>
+              <View style={{ flexDirection: 'row', marginBottom: 8 }}>
+                <View style={{ flex: 1, alignItems: 'center' }}><Text style={s.itemTitle} numberOfLines={1}>{me}</Text><Text style={s.itemSub} numberOfLines={1}>{A.car_brand ? `${A.car_brand} ${A.car_model}` : ''}</Text></View>
+                <View style={{ flex: 1, alignItems: 'center' }}><Text style={s.itemTitle} numberOfLines={1}>{other}</Text><Text style={s.itemSub} numberOfLines={1}>{B.car_brand ? `${B.car_brand} ${B.car_model}` : ''}</Text></View>
+              </View>
+              {lines.map(([l, a, b, n]) => {
+                const win = a != null && b != null && a !== b ? (a > b ? 'a' : 'b') : null;
+                return (
+                  <View key={l} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.line }}>
+                    <Text style={[s.itemSub, { textAlign: 'center', marginTop: 0 }]}>{l}</Text>
+                    <View style={{ flexDirection: 'row', marginTop: 4 }}>
+                      <Text style={{ flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '800', color: win === 'a' ? C.accent : C.text }}>{f(a, n)}</Text>
+                      <Text style={{ flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '800', color: win === 'b' ? C.accent : C.text }}>{f(b, n)}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
 function FriendsScreen({ me, onClose, onChanged }) {
-  const R = useRel(), [q, setQ] = useState(''), [res, setRes] = useState(null), [busy, setBusy] = useState(false);
+  const R = useRel(), [q, setQ] = useState(''), [res, setRes] = useState(null), [busy, setBusy] = useState(false), [cmp, setCmp] = useState(null);
   const run = async (fn, args) => { await R.act(fn, args); onChanged && onChanged(); };
   const search = async () => {
     const k = q.trim().toLowerCase().replace(/[^a-z0-9_.]/g, '');
@@ -3409,10 +3503,11 @@ function FriendsScreen({ me, onClose, onChanged }) {
               {by('outgoing').map((x) => <PersonRow key={x.uname} name={x.uname} line={lineOf(x)} right={<TouchableOpacity style={s.fpill} onPress={() => run('friend_remove', { p_username: x.uname })}><Text style={s.navText}>İptal</Text></TouchableOpacity>} />)}
               <Text style={s.sec}>Arkadaşlarım ({by('friend').length})</Text>
               {Array.isArray(R.list) && by('friend').length === 0 && <Text style={s.hint}>Henüz arkadaşın yok.</Text>}
-              {by('friend').map((x) => <PersonRow key={x.uname} name={x.uname} line={lineOf(x)} right={<TouchableOpacity onPress={() => remove(x.uname)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>} />)}
+              {by('friend').map((x) => <PersonRow key={x.uname} name={x.uname} line={lineOf(x)} right={<View style={{ flexDirection: 'row' }}><TouchableOpacity onPress={() => setCmp(x.uname)} style={{ padding: 8 }}><Ionicons name="git-compare-outline" size={20} color={C.accent} /></TouchableOpacity><TouchableOpacity onPress={() => remove(x.uname)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity></View>} />)}
             </>
           )}
         </ScrollView>
+        {cmp && <CompareSheet me={me.username} other={cmp} onClose={() => setCmp(null)} />}
       </SafeAreaView>
     </Modal>
   );
@@ -4286,9 +4381,9 @@ function AppInner({ ready }) {
   useEffect(() => { if (pReady && ready) scheduleDaily(prefs, trips); }, [pReady, ready, prefs.daily, trips.length]);
   useEffect(() => {
     if (!pReady || !ready || !profile) return;
-    const id = setTimeout(() => scheduleCare(vehicles, trips), 1500);
+    const id = setTimeout(() => { scheduleCare(vehicles, trips); pushWidget(profile, trips); }, 1500);
     return () => clearTimeout(id);
-  }, [pReady, ready, !!profile, trips.length, vehicles.length, screen]);
+  }, [pReady, ready, !!profile, profile && profile.vid, trips.length, vehicles.length, screen]);
   useEffect(() => {
     if (!pReady || !ready) return;
     notifyUpdate();
