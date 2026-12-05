@@ -510,7 +510,20 @@ async function exportGpx(t) {
 // ---- Başarımlar (rozetler) ----
 const BKEY = '@apexdrive_badges', CARE = '@apexdrive_care';
 const dayIdx = (ts) => { const d = new Date(ts); d.setHours(12, 0, 0, 0); return Math.round(d.getTime() / 864e5); };
+const weekStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+const WEEK_TASKS = [['km', 'navigate', 'Bu hafta 100 km sür', 100], ['days', 'calendar', '3 farklı günde sür', 3], ['smooth', 'leaf', 'Yumuşak sürüş yap (5 km üstü, 85+ puan)', 1]];
+function weekTasks(trips, start) {
+  const ts = trips.filter((t) => t.start >= start && t.start < start + 7 * 864e5);
+  const v = { km: ts.reduce((a, t) => a + (t.dist || 0), 0), days: new Set(ts.map((t) => dayIdx(t.start))).size, smooth: ts.some((t) => t.dist >= 5 && tripScore(t) >= 85) ? 1 : 0 };
+  return WEEK_TASKS.map(([id, icon, title, goal]) => ({ id, icon, title, goal, cur: Math.min(v[id], goal), done: v[id] >= goal }));
+}
+function weekStats(trips) {
+  let done = 0, full = 0;
+  [...new Set(trips.map((t) => weekStart(t.start)))].forEach((w) => { const r = weekTasks(trips, w), n = r.filter((x) => x.done).length; done += n; if (n === r.length) full++; });
+  return { done, full };
+}
 function computeBadges({ trips, cells, launches, regions }) {
+  const wk = weekStats(trips);
   const km = trips.reduce((a, t) => a + (t.dist || 0), 0), n = trips.length;
   const longest = trips.reduce((a, t) => Math.max(a, t.dist || 0), 0);
   const smooth = trips.some((t) => t.dist >= 10 && tripScore(t) >= 90) ? 1 : 0;
@@ -540,6 +553,9 @@ function computeBadges({ trips, cells, launches, regions }) {
     ['prov3', 'location', 'Gezgin', '3 farklı ilde sür', prov, 3],
     ['prov10', 'earth', 'Türkiye Turu', '10 farklı ilde sür', prov, 10],
     ['launch', 'timer', 'Çıkış Hazır', 'Launch Control ile ilk ölçümünü yap', nl, 1],
+    ['wk10', 'checkmark-done', 'Görev Avcısı', 'Haftalık görevlerden 10 tanesini tamamla', wk.done, 10],
+    ['wkfull', 'ribbon', 'Tam Hafta', 'Bir haftanın tüm görevlerini tamamla', wk.full, 1],
+    ['wkfull4', 'medal', 'Görev Ustası', '4 haftanın tüm görevlerini tamamla', wk.full, 4],
   ].map(([id, icon, title, desc, cur, goal]) => ({ id, icon, title, desc, cur: Math.min(cur, goal), goal, done: cur >= goal }));
 }
 // ---- Aylık sürüş özeti (paylaşılabilir kart) ----
@@ -605,6 +621,64 @@ function MonthlyScreen({ trips, name, car, onClose }) {
   );
 }
 
+function WeeklyScreen({ trips, onClose }) {
+  const start = weekStart(Date.now()), tasks = weekTasks(trips, start), st = weekStats(trips), left = Math.max(1, Math.ceil((start + 7 * 864e5 - Date.now()) / 864e5));
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Haftalık Görevler</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <Text style={[s.itemSub, { marginBottom: 14 }]}>Hafta pazartesi başlar · {left} gün kaldı</Text>
+          {tasks.map((b) => (
+            <View key={b.id} style={[s.item, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
+              <View style={[s.pAv, { width: 52, height: 52, borderRadius: 26, marginVertical: 0, borderColor: b.done ? '#34C759' : C.line }]}><Ionicons name={b.icon} size={26} color={b.done ? '#34C759' : C.dim} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.itemTitle}>{b.title}</Text>
+                <View style={[s.rbar, { marginTop: 8 }]}><View style={[s.rfill, { width: `${Math.min(100, (b.cur / b.goal) * 100)}%` }]} /></View>
+              </View>
+              {b.done ? <Ionicons name="checkmark-circle" size={24} color="#34C759" /> : <Text style={s.itemSub}>{Math.floor(b.cur)}/{b.goal}</Text>}
+            </View>
+          ))}
+          <Grid>
+            <Card icon="checkmark-done" color="#34C759" label="Tamamlanan görev" value={st.done} />
+            <Card icon="ribbon" color="#FFD60A" label="Tam hafta" value={st.full} />
+          </Grid>
+          <Text style={s.hint}>Görev rozetleri Başarımlar ekranında.</Text>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+const IL_N = Object.fromEntries('adana:15,adiyaman:9,afyonkarahisar:18,agri:8,aksaray:7,amasya:7,ankara:25,antalya:19,ardahan:6,artvin:8,aydin:17,balikesir:20,bartin:4,batman:6,bayburt:3,bilecik:8,bingol:8,bitlis:7,bolu:9,burdur:11,bursa:17,canakkale:12,cankiri:12,corum:14,denizli:19,diyarbakir:17,duzce:8,edirne:9,elazig:11,erzincan:9,erzurum:20,eskisehir:14,gaziantep:9,giresun:16,gumushane:6,hakkari:4,hatay:15,igdir:4,isparta:13,istanbul:39,izmir:30,kahramanmaras:11,karabuk:6,karaman:6,kars:8,kastamonu:20,kayseri:16,kilis:4,kirikkale:9,kirklareli:8,kirsehir:7,kocaeli:12,konya:31,kutahya:13,malatya:13,manisa:17,mardin:10,mersin:13,mugla:13,mus:6,nevsehir:8,nigde:6,ordu:19,osmaniye:7,rize:12,sakarya:16,samsun:17,siirt:7,sinop:9,sivas:17,sanliurfa:13,sirnak:7,tekirdag:11,tokat:12,trabzon:18,tunceli:8,usak:6,van:13,yalova:6,yozgat:14,zonguldak:8'.split(',').map((x) => { const [k, n] = x.split(':'); return [k, +n]; }));
+const ilKey = (x) => String(x || '').toLocaleLowerCase('tr').replace(/[âäçğıîöşüû]/g, (c) => ({ â: 'a', ä: 'a', ç: 'c', ğ: 'g', ı: 'i', î: 'i', ö: 'o', ş: 's', ü: 'u', û: 'u' }[c])).replace(/\s*(province|ili)$/, '').trim();
+function ExploreScreen({ regions, onClose }) {
+  const groups = placeGroups(regions, null).filter((g) => g.il).map((g) => {
+    const n = g.items.filter((x) => x.name !== g.il).length, tot = g.iso === 'TR' ? IL_N[ilKey(g.il)] || (ilKey(g.il) === 'afyon' ? 18 : 0) : 0;
+    return { il: g.il, n, tot, pct: tot ? Math.min(100, Math.round((n / tot) * 100)) : 0 };
+  }).sort((a, b) => b.pct - a.pct || b.n - a.n || a.il.localeCompare(b.il, 'tr'));
+  const trN = placeGroups(regions, null).filter((g) => g.il && g.iso === 'TR').length, trPct = Math.round((trN / 81) * 100);
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Keşif</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <View style={[s.card, { flexBasis: undefined, marginBottom: 14 }]}>
+            <Text style={s.itemSub}>Türkiye</Text>
+            <Text style={s.cValue}>%{trPct}<Text style={s.cUnit}> · {trN} / 81 il</Text></Text>
+            <View style={[s.rbar, { marginTop: 10 }]}><View style={[s.rfill, { width: `${trPct}%` }]} /></View>
+          </View>
+          {groups.length === 0 && <Text style={s.hint}>Sürüş yaptıkça ya da haritada gezindikçe keşfettiğin yerler burada görünür.</Text>}
+          {groups.map((g) => (
+            <View key={g.il} style={s.item}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.itemTitle}>{g.il}</Text><Text style={s.itemSub}>{g.tot ? `${g.n} / ${g.tot} ilçe · %${g.pct}` : `${g.n} yer`}</Text></View>
+              {g.tot > 0 && <View style={[s.rbar, { marginTop: 8 }]}><View style={[s.rfill, { width: `${g.pct}%` }]} /></View>}
+            </View>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
 function AchvScreen({ badges, got, onClose }) {
   const n = badges.filter((b) => got[b.id] || b.done).length;
   return (
@@ -634,6 +708,7 @@ function AchvScreen({ badges, got, onClose }) {
 }
 
 // ---- Bakım takibi ve yakıt / maliyet kaydı (araç başına, telefonda saklanır) ----
+const EXP_CATS = ['Otopark', 'Yıkama', 'Lastik', 'Otoyol', 'Ceza', 'Diğer'];
 const MAINT_TPL = [['Yağ değişimi', 10000, 12], ['Periyodik bakım', 15000, 12], ['Lastik değişimi', 40000, 48], ['Fren balatası', 30000, 0], ['Hava filtresi', 20000, 12], ['Akü', 0, 48], ['Triger seti', 90000, 60]];
 const toNum = (x) => { const v = parseFloat(String(x).replace(',', '.')); return isFinite(v) ? v : null; };
 const monthsLater = (ts, m) => { const x = new Date(ts); x.setMonth(x.getMonth() + m); return x; };
@@ -666,11 +741,17 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
       const ld = f.ldate ? parseDate(f.ldate) : new Date();
       if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
       save({ ...d, maint: [...d.maint, { id: 'm' + Date.now(), name, ikm, imo, lkm, ldate: ld.getTime() }] });
+    } else if (f.t === 'exp') {
+      const amount = toNum(f.amount), ld = f.date ? parseDate(f.date) : new Date();
+      if (!amount || amount <= 0) return AlertX.alert('Eksik bilgi', 'Tutarı yaz.');
+      if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
+      if (f.date) ld.setHours(12, 0, 0, 0);
+      save({ ...d, exp: [...(d.exp || []), { id: 'e' + Date.now(), t: ld.getTime(), cat: f.cat, amount, note: f.note.trim() }] });
     } else if (f.t === 'cfg') {
       const c = toNum(f.cons), t = toNum(f.tank), p = toNum(f.price);
       if ([c, t, p].some((x) => x != null && x <= 0)) return AlertX.alert('Geçersiz değer', 'Değerler sıfırdan büyük olmalı.');
       const df = dflt || {};
-      save({ ...d, cfg: { cons: c === df.cons ? null : c, tank: t === df.tank ? null : t, price: p } });
+      save({ ...d, cfg: { cons: c === df.cons ? null : c, tank: t === df.tank ? null : t, price: p === autoP ? null : p } });
     } else {
       const liters = toNum(f.liters), price = toNum(f.price) || 0, km = toNum(f.km) ?? odoNow;
       if (!liters || liters <= 0) return AlertX.alert('Eksik bilgi', 'Kaç litre aldığını yaz.');
@@ -688,7 +769,9 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
     const first = fulls[0], last = fulls[fulls.length - 1], seg = fuel.filter((f) => f.t > first.t && f.t <= last.t), dist = last.km - first.km;
     if (dist > 0) { cons = (seg.reduce((a, f) => a + f.liters, 0) / dist) * 100; cpk = seg.reduce((a, f) => a + f.price, 0) / dist; }
   }
-  const dflt = fuelDefaults(vehicle), cfg = d.cfg || {}, consSet = cfg.cons ?? (dflt ? dflt.cons : null), tankSet = cfg.tank ?? (dflt ? dflt.tank : null), priceSet = cfg.price ?? null;
+  const expGroups = (() => { const g = {}; (d.exp || []).forEach((e) => { const x = new Date(e.t), k = x.getFullYear() * 12 + x.getMonth(); (g[k] = g[k] || []).push(e); }); return Object.keys(g).map(Number).sort((a, b) => b - a).map((k) => [k, new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' }), g[k].reduce((a, e) => a + e.amount, 0), g[k].sort((a, b) => b.t - a.t)]); })();
+  const dflt = fuelDefaults(vehicle), cfg = d.cfg || {}, consSet = cfg.cons ?? (dflt ? dflt.cons : null), tankSet = cfg.tank ?? (dflt ? dflt.tank : null);
+  const lastF = [...fuel].reverse().find((f) => f.liters > 0 && f.price > 0), autoP = lastF ? Math.round((lastF.price / lastF.liters) * 100) / 100 : null, priceSet = cfg.price ?? autoP;
   const consUsed = cons ?? consSet, kmCost = cpk ?? (consUsed != null && priceSet ? (consUsed / 100) * priceSet : null), estCost = consUsed != null && priceSet ? ((driven * consUsed) / 100) * priceSet : null;
   if (all === null) return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}><View style={s.center}><ActivityIndicator color={C.accent} /></View></SafeAreaView></Modal>;
   return (
@@ -703,7 +786,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
             <Text style={[s.itemSub, { marginTop: 6 }]}>{odoNow != null ? 'Kaydettiğin sürüşlerle kendiliğinden güncellenir. Farklıysa düzelt.' : 'Km'+"'"+'ye göre bakım takibi için aracın kilometre saatindeki değeri bir kez gir.'}</Text>
             <TouchableOpacity style={[s.fpill, { alignSelf: 'flex-start', marginTop: 10 }]} onPress={() => setForm({ t: 'odo', km: odoNow != null ? String(Math.round(odoNow)) : '' })}><Ionicons name="create-outline" size={16} color={C.text} /><Text style={s.navText}>{odoNow != null ? 'Güncelle' : 'Kilometreyi gir'}</Text></TouchableOpacity>
           </View>
-          <View style={{ alignItems: 'flex-start' }}><Chips opts={[['Bakım', 'maint'], ['Yakıt', 'fuel']]} val={tab} onPick={setTab} /></View>
+          <View style={{ alignItems: 'flex-start' }}><Chips opts={[['Bakım', 'maint'], ['Yakıt', 'fuel'], ['Masraf', 'exp']]} val={tab} onPick={setTab} /></View>
           {tab === 'maint' && (
             <View style={{ marginTop: 14 }}>
               {d.maint.length === 0 && <Text style={s.hint}>Henüz bakım eklemedin.</Text>}
@@ -734,7 +817,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                 <Card wide icon="calculator-outline" color="#34C759" label={`Tahmini yakıt maliyeti · ${driven.toFixed(0)} km`} value={estCost != null ? fmtMoney(estCost) : '—'} />
               </Grid>
               {cons == null && <Text style={[s.hint, { textAlign: 'left' }]}>Tüketim şu an aşağıdaki ayardan alınıyor. En az iki kez "dolu depo" ve kilometre ile kayıt eklersen gerçek tüketimin kullanılır.</Text>}
-              {priceSet == null && <Text style={[s.hint, { textAlign: 'left' }]}>Tahmini maliyet için aşağıdan litre fiyatını gir.</Text>}
+              {priceSet == null ? <Text style={[s.hint, { textAlign: 'left' }]}>Tahmini maliyet için aşağıdan litre fiyatını gir.</Text> : cfg.price == null ? <Text style={[s.hint, { textAlign: 'left' }]}>Litre fiyatı son yakıt kaydından alındı ({priceSet} ₺/L).</Text> : null}
               <Text style={s.sec}>Yakıt ayarları</Text>
               <TouchableOpacity style={s.item} onPress={() => setForm({ t: 'cfg', cons: consSet != null ? String(consSet) : '', tank: tankSet != null ? String(tankSet) : '', price: priceSet != null ? String(priceSet) : '' })}>
                 {[['Ortalama tüketim', consSet, 'L/100 km', 'cons'], ['Depo hacmi', tankSet, 'L', 'tank'], ['Litre fiyatı', priceSet, '₺', 'price']].map(([l, v, u, k]) => (
@@ -756,12 +839,32 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
               <TouchableOpacity style={s.btn} onPress={() => setForm({ t: 'fuel', liters: '', price: '', km: '', full: true })}><Text style={s.btnText}>Yakıt ekle</Text></TouchableOpacity>
             </View>
           )}
+          {tab === 'exp' && (
+            <View style={{ marginTop: 14 }}>
+              {(d.exp || []).length === 0 && <Text style={s.hint}>Henüz masraf eklemedin.</Text>}
+              {expGroups.map(([k, label, total, items]) => (
+                <View key={k}>
+                  <Text style={s.sec}>{label} · {fmtMoney(total)}</Text>
+                  {items.map((e) => (
+                    <View key={e.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.itemTitle}>{e.cat} · {fmtMoney(e.amount)}</Text>
+                        <Text style={s.itemSub}>{fmtOut(new Date(e.t))}{e.note ? ` · ${e.note}` : ''}</Text>
+                      </View>
+                      <TouchableOpacity onPress={() => del('exp', e.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              ))}
+              <TouchableOpacity style={s.btn} onPress={() => setForm({ t: 'exp', cat: EXP_CATS[0], amount: '', note: '', date: '' })}><Text style={s.btnText}>Masraf ekle</Text></TouchableOpacity>
+            </View>
+          )}
         </ScrollView>
         {form && (
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
               <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '90%' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'odo' ? 'Güncel kilometre' : form.t === 'maint' ? 'Bakım ekle' : form.t === 'cfg' ? 'Yakıt ayarları' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'odo' ? 'Güncel kilometre' : form.t === 'maint' ? 'Bakım ekle' : form.t === 'cfg' ? 'Yakıt ayarları' : form.t === 'exp' ? 'Masraf ekle' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
                 <ScrollView keyboardShouldPersistTaps="handled">
                   {form.t === 'odo' && <TextInput style={[s.input, { marginTop: 4 }]} value={form.km} onChangeText={(v) => set('km', v.replace(/\D/g, ''))} placeholder="Kilometre saatindeki değer" placeholderTextColor={C.dim} keyboardType="number-pad" />}
                   {form.t === 'maint' && (
@@ -771,6 +874,14 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.imo} onChangeText={(v) => set('imo', v.replace(/\D/g, ''))} placeholder="Kaç ayda bir? (boş bırakabilirsin)" placeholderTextColor={C.dim} keyboardType="number-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.lkm} onChangeText={(v) => set('lkm', v.replace(/\D/g, ''))} placeholder={`Son yapıldığı km (boşsa ${odoNow != null ? Math.round(odoNow) : '—'})`} placeholderTextColor={C.dim} keyboardType="number-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.ldate} onChangeText={(v) => set('ldate', fmtD(v))} placeholder="Son yapıldığı tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
+                    </View>
+                  )}
+                  {form.t === 'exp' && (
+                    <View>
+                      <Chips opts={EXP_CATS.map((c) => [c, c])} val={form.cat} onPick={(v) => set('cat', v)} />
+                      <TextInput style={[s.input, { marginTop: 12 }]} value={form.amount} onChangeText={(v) => set('amount', v)} placeholder="Tutar (₺)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
+                      <TextInput style={[s.input, { marginTop: 10 }]} value={form.note} onChangeText={(v) => set('note', v)} placeholder="Not (isteğe bağlı)" placeholderTextColor={C.dim} maxLength={80} />
+                      <TextInput style={[s.input, { marginTop: 10 }]} value={form.date} onChangeText={(v) => set('date', fmtD(v))} placeholder="Tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
                     </View>
                   )}
                   {form.t === 'cfg' && (
@@ -1337,7 +1448,7 @@ window.setMe=function(la,lo,go){var ll=[la,lo];if(!me)me=L.circleMarker(ll,{radi
 
 function LeafletMap({ active, route, cells, grid, sat, people, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
   const ref = useRef(null);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(false), [wk, setWk] = useState(0);
   const html = useRef(leafletHtml(interactive)).current;
   const run = (js) => ref.current?.injectJavaScript(js + ';true;');
   useEffect(() => {
@@ -1353,8 +1464,11 @@ function LeafletMap({ active, route, cells, grid, sat, people, cmd, onTick, onPe
   useEffect(() => { if (ready && me) run(`setMe(${me.latitude},${me.longitude},${!!follow})`); }, [ready, me, follow]);
   return (
     <WebView
+      key={wk}
       ref={ref}
       style={style}
+      onRenderProcessGone={() => { setReady(false); setWk((k) => k + 1); }}
+      onContentProcessDidTerminate={() => { setReady(false); setWk((k) => k + 1); }}
       originWhitelist={['*']}
       source={{ html, baseUrl: 'https://apexdrive.app' }}
       onLoadEnd={() => setReady(true)}
@@ -1697,6 +1811,24 @@ function ShareSheet({ t, onClose }) {
     try { const uri = await captureRef(shot, { format: 'png', quality: 1 }); await Sharing.shareAsync(uri, { mimeType: 'image/png' }); }
     catch { AlertX.alert('Paylaşılamadı', 'Görsel oluşturulamadı, tekrar dene.'); }
   };
+  const sendClub = async () => {
+    if (!online) return AlertX.alert('Bağlantı yok', 'Kulübe göndermek için sunucu bağlantısı gerekli.');
+    try {
+      const m = await (await api(`club_members?username=eq.${encodeURIComponent(ME.user)}&select=club_id`)).json();
+      const ids = Array.isArray(m) ? m.map((x) => x.club_id) : [];
+      const cs = ids.length ? await (await api(`clubs?id=in.(${ids.join(',')})&select=id,name`)).json() : [];
+      if (!Array.isArray(cs) || !cs.length) return AlertX.alert('Kulüp yok', 'Önce bir kulübe katılman gerekiyor.');
+      const post = async (c) => {
+        try {
+          const b = await captureRef(shot, { format: 'jpg', quality: 0.8, result: 'base64', width: 900, height: Math.round((900 * cardH) / W) });
+          const r = await api('club_posts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ club_id: c.id, username: ME.user, body: '', kind: 'image', media: `data:image/jpeg;base64,${b}` }) });
+          AlertX.alert(r.ok ? 'Gönderildi' : 'Gönderilemedi', r.ok ? `${c.name} sohbetine gönderildi.` : 'Tekrar dene.');
+        } catch { AlertX.alert('Gönderilemedi', 'Görsel oluşturulamadı ya da bağlantı yok.'); }
+      };
+      if (cs.length === 1) return post(cs[0]);
+      AlertX.alert('Hangi kulüp?', '', [...cs.slice(0, 6).map((c) => ({ text: c.name, onPress: () => post(c) })), { text: 'Vazgeç', style: 'cancel' }]);
+    } catch { AlertX.alert('Gönderilemedi', 'Bağlantını kontrol et.'); }
+  };
   const F = FONTS[fi][1];
   const rf = tpl < 2 && RATIOS[ri][1] < 1 ? 1.25 : RATIOS[ri][1], cardH = W * rf;
   const L = (k, v) => <View style={{ alignItems: 'center', marginBottom: 8 }}><Text style={[s.shL, F, { color: tc + 'CC', fontWeight: '400' }]}>{k}</Text><Text style={[s.shV, F, { color: tc }]}>{v}</Text></View>;
@@ -1759,6 +1891,7 @@ function ShareSheet({ t, onClose }) {
           <View style={{ alignSelf: 'flex-start' }}><Chips opts={[['Klasik', 0], ['Detaylı', 1], ['Minimal', 2]]} val={layout} onPick={setLayout} /></View>
           </>)}
           <TouchableOpacity style={[s.btn, { marginTop: 24 }]} onPress={share}><Text style={s.btnText}>Paylaş</Text></TouchableOpacity>
+          {online && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={sendClub}><Text style={[s.btnText, { color: C.accent }]}>Kulübe gönder</Text></TouchableOpacity>}
           <TouchableOpacity onPress={onClose}><Text style={{ color: C.accent, padding: 16 }}>Kapat</Text></TouchableOpacity>
         </ScrollView>
       </SafeAreaView>
@@ -3516,7 +3649,7 @@ function SettingsModal({ prefs, setPrefs, onClose, autoCheck, username, email, o
 
 // ---- Kendi uyarı penceremiz (telefonun varsayılan uyarısı yerine) ----
 const Dlg = { show: null };
-const ME = { car: '' };
+const ME = { car: '', user: '' };
 const AlertX = { alert: (title, msg, buttons) => { if (Dlg.show) Dlg.show({ title, msg, buttons }); } };
 const backStack = [];
 function useBack(active, fn) {
@@ -4177,6 +4310,7 @@ function AppInner({ ready }) {
   const updateTrip = (id, patch) => setTrips((p) => { const n = p.map((t) => (t.id === id ? { ...t, ...patch } : t)); persistTrips(n); return n; });
   const del = (id) => { const n = trips.filter((t) => t.id !== id); setTrips(n); persistTrips(n); };
 
+  ME.user = profile ? profile.username : '';
   ME.car = profile && profile.car ? `${profile.car.brand} ${profile.car.model}` : '';
   const shell = (child) => (<SafeAreaProvider><SafeAreaView style={s.root}><StatusBar style={C === LIGHT ? 'dark' : 'light'} />{child}<DialogHost dlg={dlg} onClose={() => setDlg(null)} /></SafeAreaView></SafeAreaProvider>);
   if (profile === undefined || (online && acct === 'loading')) return <View style={s.root} />;
@@ -4267,7 +4401,7 @@ function AppInner({ ready }) {
           <View style={s.dBg}>
             <View style={s.dPanel}>
               <Text style={[s.title, { marginBottom: 24 }]}>Menü</Text>
-              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['monthly', 'stats-chart', 'Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
+              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['weekly', 'checkbox-outline', 'Haftalık Görevler'], ['explore', 'compass', 'Keşif'], ['monthly', 'stats-chart', 'Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
                 <TouchableOpacity key={k} style={s.dItem} onPress={() => { setMenu(false); setScreen(k); }}><Ionicons name={ic} size={24} color={C.accent} /><Text style={s.itemTitle}>{l}</Text>{k === 'friends' && social.incoming > 0 && <View style={{ backgroundColor: '#FF453A', borderRadius: 11, minWidth: 22, height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}><Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{social.incoming}</Text></View>}</TouchableOpacity>
               ))}
               <View style={{ flex: 1 }} />
@@ -4282,6 +4416,8 @@ function AppInner({ ready }) {
         {screen === 'friends' && <FriendsScreen me={profile} onClose={() => setScreen(null)} onChanged={loadSocial} />}
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
+        {screen === 'weekly' && <WeeklyScreen trips={trips} onClose={() => setScreen(null)} />}
+        {screen === 'explore' && <ExploreScreen regions={regions} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'care' && <CareScreen vehicle={profile.car} vid={activeV} driven={totals(vTrips).dist + (on ? live.dist : 0)} onClose={() => setScreen(null)} />}
