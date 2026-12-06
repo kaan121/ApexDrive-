@@ -938,7 +938,7 @@ function CareScreen({ vehicle, vid, driven, onClose }) {
             </View>
           )}
         </ScrollView>
-        {view && (() => { const vm = d.maint.find((x) => x.id === view.id); return vm ? <PhotoViewer photos={vm.photos || []} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
+        {view && (() => { const vm = d.maint.find((x) => x.id === view.id); return vm ? <Gallery items={(vm.photos || []).map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
         {form && (
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
@@ -1698,6 +1698,7 @@ const inScope = (p, my, scope, me) => {
 };
 function MapTabInner({ active, route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan, park, onParkOff }) {
   const [me, setMe] = useState(null), [cmd, setCmd] = useState(null);
+  const goMe = () => (me ? setCmd({ js: `map.setView([${me.latitude},${me.longitude}],17,{animate:true})`, k: Math.random() }) : AlertX.alert('Konum bulunamadı', 'Konum izni verip biraz bekle.'));
   const openPark = () => {
     const d = me ? Math.round(hav(me, park) * 1000) : null;
     AlertX.alert('Aracın burada', `${park.when}${d != null ? ` · sana ${d >= 1000 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} uzakta` : ''}`, [
@@ -1710,7 +1711,7 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
   const [seen, setSeen] = useState(false);
   const [mode, setMode] = useState('cells');
   useBack(active && mode !== 'cells', () => setMode('cells'));
-  const [sat, setSat] = useState(false);
+  const [sat, setSat] = useState(true);
   const [all, setAll] = useState([]), [avs, setAvs] = useState({}), [person, setPerson] = useState(null), [composer, setComposer] = useState(false), [myst, setMyst] = useState(false), [myPlace, setMyPlace] = useState(null);
   const scope = prefs.scope || 'il', self = profile && profile.username;
   const people = useMemo(() => (me ? all.filter((p) => inScope(p, myPlace, scope, me)) : []).map((p) => ({ ...p, ...(p.u === self ? { lat: me.latitude, lon: me.longitude } : {}), img: p.u === self ? (profile.thumb || profile.avatar || '') : avs[p.u] || '' })),
@@ -1804,6 +1805,7 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
       {myst && <MyStories me={profile} onClose={() => setMyst(false)} onAdd={() => { setMyst(false); setComposer(true); }} />}
       {composer && <StoryComposer me={profile} pos={me} onClose={() => setComposer(false)} />}
       {park && mode === 'cells' && <TouchableOpacity style={s.parkBtn} onPress={openPark}><Ionicons name="car" size={22} color="#0A84FF" /></TouchableOpacity>}
+      {mode !== 'photos' && <TouchableOpacity style={s.locBtn} onPress={goMe}><Ionicons name="locate" size={22} color={C.text} /></TouchableOpacity>}
       {mode !== 'photos' && <TouchableOpacity style={s.satBtn} onPress={() => setSat(!sat)}><Ionicons name={sat ? 'map' : 'earth'} size={22} color={C.text} /></TouchableOpacity>}
       {region && mode !== 'photos' && mode !== 'stories' && (
         <TouchableOpacity style={s.chip} onPress={() => addHere(region.key, region.name)}>
@@ -4680,7 +4682,7 @@ const mk = () => StyleSheet.create({
   segBtn: { paddingVertical: 8, paddingHorizontal: 9, borderRadius: 20 },
   segActive: { backgroundColor: C.sel },
   segText: { color: C.dim, fontWeight: '600', fontSize: 12 },
-  terr: { position: 'absolute', top: 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#1C1C21EE', borderRadius: 32, paddingVertical: 8, paddingHorizontal: 14 },
+  terr: { position: 'absolute', top: 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card + 'EE', borderRadius: 32, paddingVertical: 8, paddingHorizontal: 14 },
   tav: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#5A2D25', alignItems: 'center', justifyContent: 'center' },
   tavT: { color: C.text, fontWeight: '800' },
   tname: { color: C.text, fontSize: 15, fontWeight: '800', letterSpacing: 0.5, flexShrink: 1 },
@@ -4698,7 +4700,8 @@ const mk = () => StyleSheet.create({
   shBrand: { color: '#fff', fontSize: 22, fontWeight: '800', fontStyle: 'italic' },
   dot: { width: 44, height: 44, borderRadius: 22, borderWidth: 2 },
   addFab: { position: 'absolute', right: 16, bottom: 94, width: 58, height: 58, borderRadius: 18, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  parkBtn: { position: 'absolute', right: 16, bottom: 252, width: 48, height: 48, borderRadius: 24, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  locBtn: { position: 'absolute', right: 16, bottom: 252, width: 48, height: 48, borderRadius: 24, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  parkBtn: { position: 'absolute', right: 16, bottom: 312, width: 48, height: 48, borderRadius: 24, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   satBtn: { position: 'absolute', right: 16, bottom: 192, width: 48, height: 48, borderRadius: 24, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   hdr: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: 4 },
   hdrT: { color: C.text, fontSize: 18, fontWeight: '800', fontStyle: 'italic', marginLeft: 6 },
@@ -4770,8 +4773,8 @@ const mk = () => StyleSheet.create({
   toastT: { color: '#fff', fontSize: 14 },
   newsDot: { width: 34, height: 34, borderRadius: 17, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   newsT: { color: C.dim, fontSize: 16, lineHeight: 24 },
-  nbBar: { position: 'absolute', top: 64, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#1C1C21EE', borderRadius: 26, paddingVertical: 8, paddingHorizontal: 10 },
+  nbBar: { position: 'absolute', top: 64, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card + 'EE', borderRadius: 26, paddingVertical: 8, paddingHorizontal: 10 },
   nbAv: { width: 48, height: 48, borderRadius: 24, borderWidth: 3, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  nbName: { color: '#fff', fontSize: 11, marginTop: 3, maxWidth: 62 },
+  nbName: { color: C.text, fontSize: 11, marginTop: 3, maxWidth: 62 },
 });
 s = mk();
