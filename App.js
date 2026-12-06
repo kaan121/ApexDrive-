@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect, Polygon } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect, Polygon, Line, Text as SvgText } from 'react-native-svg';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import * as IntentLauncher from 'expo-intent-launcher';
@@ -12,7 +12,7 @@ import * as CFG from './config';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { GH_REPO, BUILD } from './repo';
 import * as RP from './repo';
-import { View, Text, TouchableOpacity, FlatList, StyleSheet, ScrollView, Modal, Image, TextInput, RefreshControl, Dimensions, Platform, Linking, ActivityIndicator, Animated, Easing, PanResponder, Keyboard, AppState, BackHandler, Vibration, PermissionsAndroid, useColorScheme } from 'react-native';
+import { View, Text, TouchableOpacity, FlatList, StyleSheet, ScrollView, Modal, Image, TextInput, RefreshControl, Dimensions, Platform, Linking, ActivityIndicator, Animated, Easing, PanResponder, Keyboard, Switch, AppState, BackHandler, Vibration, PermissionsAndroid, useColorScheme } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SUPA_URL, SUPA_KEY } from './config';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -429,14 +429,114 @@ function TripStats({ t }) {
   );
 }
 
-function Drive({ on, live, onStart, onStop }) {
-  return (
-    <View style={{ flex: 1, padding: 20, paddingBottom: 120 }}>
-      <Text style={s.title}>Sürüş</Text>
-      <View style={s.speedBox}>
-        <Text style={s.speed}>{Math.round(live.speed)}</Text>
-        <Text style={s.speedUnit}>km/s</Text>
+// ---- Hız kadranları: araba ve motor için ayrı listeler, seçim Özelleştirme'den ----
+const GAUGES = {
+  car: { max: 240, step: 20, list: [['digital', 'Dijital'], ['classic', 'Klasik'], ['arc', 'Yay'], ['semi', 'Yarım kadran'], ['neon', 'Neon halka'], ['bar', 'LED çubuk']] },
+  moto: { max: 280, step: 40, list: [['digital', 'Dijital'], ['retro', 'Retro'], ['tacho', 'Spor'], ['arc', 'Yay'], ['neon', 'Neon halka'], ['bar', 'LED çubuk']] },
+};
+const gpt = (cx, cy, r, deg) => { const a = ((deg - 90) * Math.PI) / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+const garc = (cx, cy, r, a0, a1) => { const [x0, y0] = gpt(cx, cy, r, a0), [x1, y1] = gpt(cx, cy, r, a1); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+function Gauge({ kind, vt, speed, size }) {
+  const g = GAUGES[vt] || GAUGES.car, accent = vt === 'moto' ? C.warn : C.accent, S = size, c = S / 2, num = Math.round(speed);
+  const f = Math.max(0, Math.min(speed, g.max)) / g.max, A0 = -135, A1 = 135, ang = A0 + (A1 - A0) * f;
+  const zc = (p) => (p < 0.6 ? accent : p < 0.85 ? '#FF9500' : '#FF453A'), wrap = { alignSelf: 'center', marginBottom: 16 };
+  const center = (fs) => (<View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Text style={[s.speed, { fontSize: fs }]}>{num}</Text><Text style={s.speedUnit}>km/s</Text></View>);
+  if (!g.list.some(([k]) => k === kind) || kind === 'digital') return (<View style={s.speedBox}><Text style={s.speed}>{num}</Text><Text style={s.speedUnit}>km/s</Text></View>);
+  if (kind === 'classic' || kind === 'retro' || kind === 'tacho') {
+    const P = { classic: { bg: C.card, rim: C.line, tick: C.dim, num: C.text, needle: accent, zone: null }, retro: { bg: '#EDE4CE', rim: '#B8B2A0', tick: '#2A2A2A', num: '#2A2A2A', needle: '#C0392B', zone: null }, tacho: { bg: '#0B0B0E', rim: '#3A3A40', tick: '#9A9AA3', num: '#FFFFFF', needle: '#FF9500', zone: '#FF453A' } }[kind];
+    const n = g.max / g.step, r = c - 6, items = [];
+    for (let i = 0; i <= n; i++) {
+      const d = A0 + ((A1 - A0) * i) / n, [x1, y1] = gpt(c, c, r - 2, d), [x2, y2] = gpt(c, c, r - 12, d), [tx, ty] = gpt(c, c, r - 26, d), red = P.zone && i / n >= 0.8;
+      items.push(<Line key={'t' + i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={red ? P.zone : P.tick} strokeWidth={2.5} />, <SvgText key={'n' + i} x={tx} y={ty + 4} fontSize={S * 0.045 + 3} fill={red ? P.zone : P.num} textAnchor="middle" fontWeight="700">{i * g.step}</SvgText>);
+    }
+    const [nx, ny] = gpt(c, c, r - 30, ang);
+    return (
+      <View style={wrap}>
+        <Svg width={S} height={S}>
+          <Circle cx={c} cy={c} r={r} fill={P.bg} stroke={P.rim} strokeWidth={4} />
+          {items}
+          <Line x1={c} y1={c} x2={nx} y2={ny} stroke={P.needle} strokeWidth={4} strokeLinecap="round" />
+          <Circle cx={c} cy={c} r={9} fill={P.needle} />
+          <SvgText x={c} y={c + r * 0.55} fontSize={S * 0.14} fill={P.num} textAnchor="middle" fontWeight="800">{num}</SvgText>
+          <SvgText x={c} y={c + r * 0.55 + S * 0.07} fontSize={S * 0.05} fill={P.tick} textAnchor="middle">km/s</SvgText>
+        </Svg>
       </View>
+    );
+  }
+  if (kind === 'arc') {
+    const r = c - 14;
+    return (
+      <View style={[wrap, { width: S, height: S }]}>
+        <Svg width={S} height={S}>
+          <Path d={garc(c, c, r, A0, A1)} stroke={C.line} strokeWidth={16} strokeLinecap="round" fill="none" />
+          {f > 0.004 && <Path d={garc(c, c, r, A0, ang)} stroke={zc(f)} strokeWidth={16} strokeLinecap="round" fill="none" />}
+        </Svg>
+        {center(S * 0.32)}
+      </View>
+    );
+  }
+  if (kind === 'semi') {
+    const r = c - 14, a = -90 + 180 * f, [nx, ny] = gpt(c, c, r - 8, a);
+    return (
+      <View style={wrap}>
+        <Svg width={S} height={c + S * 0.2}>
+          {[[0, 0.6, accent], [0.6, 0.85, '#FF9500'], [0.85, 1, '#FF453A']].map(([p, q, k]) => <Path key={p} d={garc(c, c, r, -90 + 180 * p, -90 + 180 * q)} stroke={k} strokeWidth={12} fill="none" />)}
+          <Line x1={c} y1={c} x2={nx} y2={ny} stroke={C.text} strokeWidth={4} strokeLinecap="round" />
+          <Circle cx={c} cy={c} r={8} fill={C.text} />
+          <SvgText x={c} y={c + S * 0.17} fontSize={S * 0.16} fill={C.text} textAnchor="middle" fontWeight="800">{num}</SvgText>
+        </Svg>
+      </View>
+    );
+  }
+  if (kind === 'neon') {
+    const N = 45, r = c - 8, ticks = [];
+    for (let i = 0; i < N; i++) {
+      const p = i / (N - 1), [x1, y1] = gpt(c, c, r, A0 + (A1 - A0) * p), [x2, y2] = gpt(c, c, r - 20, A0 + (A1 - A0) * p);
+      ticks.push(<Line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={f > 0 && p <= f ? zc(p) : C.line} strokeWidth={4} strokeLinecap="round" />);
+    }
+    return (
+      <View style={[wrap, { width: S, height: S }]}>
+        <Svg width={S} height={S}>{ticks}</Svg>
+        {center(S * 0.3)}
+      </View>
+    );
+  }
+  const N = 28, w = S / N;
+  return (
+    <View style={[wrap, { width: S }]}>
+      <View style={{ alignItems: 'center' }}><Text style={[s.speed, { fontSize: S * 0.36 }]}>{num}</Text><Text style={s.speedUnit}>km/s</Text></View>
+      <Svg width={S} height={28} style={{ marginTop: 10 }}>
+        {Array.from({ length: N }, (_, i) => { const p = i / (N - 1); return <Rect key={i} x={i * w + 1.5} y={0} width={w - 3} height={28} rx={3} fill={f > 0 && p <= f ? zc(p) : C.line} />; })}
+      </Svg>
+    </View>
+  );
+}
+function CustomizeScreen({ prefs, setPrefs, vt, car, onClose }) {
+  const g = GAUGES[vt], cur = (prefs.gauge || {})[vt] || 'digital', demo = vt === 'moto' ? 96 : 120;
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Özelleştirme</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <Text style={s.sec}>Hız kadranı · {vt === 'moto' ? 'Motor' : 'Araba'}</Text>
+          <Text style={s.itemSub}>{car ? `${car.brand} ${car.model} seçili. ` : ''}Araç sekmesinden aracı değiştirirsen diğer türün kadranları gelir.</Text>
+          {g.list.map(([k, l]) => (
+            <TouchableOpacity key={k} style={[s.item, { marginTop: 12, alignItems: 'center' }, cur === k && { borderWidth: 2, borderColor: C.accent }]} onPress={() => setPrefs({ ...prefs, gauge: { ...(prefs.gauge || {}), [vt]: k } })}>
+              <Text style={[s.itemTitle, { alignSelf: 'flex-start', marginBottom: 8 }]}>{l}{cur === k ? '  ✓' : ''}</Text>
+              <Gauge kind={k} vt={vt} speed={demo} size={170} />
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+function Drive({ on, live, onStart, onStop, gk, vt, auto, onAuto }) {
+  const S = Math.min(240, Dimensions.get('window').width - 80);
+  return (
+    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }}>
+      <Text style={s.title}>Sürüş</Text>
+      <Gauge kind={gk} vt={vt} speed={live.speed} size={S} />
       <Grid>
         <Card icon="navigate" color={C.accent} label="Mesafe" value={live.dist.toFixed(2)} unit="km" />
         <Card icon="time" color={C.warn} label="Süre" value={fmtTime(live.secs)} />
@@ -446,8 +546,14 @@ function Drive({ on, live, onStart, onStop }) {
       <TouchableOpacity style={[s.btn, on && { backgroundColor: '#FF6B6B' }]} onPress={on ? onStop : onStart}>
         <Text style={s.btnText}>{on ? 'Sürüşü bitir' : 'Sürüşü başlat'}</Text>
       </TouchableOpacity>
+      {!!ND && (
+        <View style={[s.item, { flexDirection: 'row', alignItems: 'center', marginTop: 14, marginBottom: 0 }]}>
+          <View style={{ flex: 1 }}><Text style={s.itemTitle}>Otomatik sürüş kaydı</Text><Text style={s.itemSub}>Araçta olduğunu algılayınca kendiliğinden kaydeder</Text></View>
+          <Switch value={!!auto} onValueChange={onAuto} trackColor={{ false: C.line, true: C.accent }} thumbColor="#fff" />
+        </View>
+      )}
       <Text style={s.hint}>Sürerken telefonu kullanma. Trafik kurallarına uy.</Text>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -1299,12 +1405,12 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
     </Modal>
   );
 }
-function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onDetail }) {
-  const [sel, setSel] = useState(null), [editing, setEditing] = useState(false), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null);
+function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onDetail, editing, onEditClose }) {
+  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null);
   useBack(!!sel, () => setSel(null));
   useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
-  const tt = totals(trips), avgS = avgScore(trips), cv = me.cover;
+  const tt = totals(trips), avgS = avgScore(trips);
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
@@ -1313,9 +1419,6 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
       <View style={{ padding: 20, paddingBottom: 0 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 16 }}>
-          <TouchableOpacity onPress={() => setEditing(true)} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: cv ? '#0007' : C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="create-outline" size={22} color={cv ? '#fff' : C.text} /></TouchableOpacity>
-        </View>
         <View style={[s.row, { alignItems: 'center' }]}>
           <TouchableOpacity onPress={onAvatar}>
             {me.avatar ? <Image style={s.avatar} source={{ uri: me.avatar }} /> : <View style={[s.avatar, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="camera" size={28} color={C.dim} /></View>}
@@ -1389,7 +1492,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
       </Grid>
             <LaunchSection runs={launches} />
       </>)}
-      {editing && <ProfileEdit me={me} onAvatar={onAvatar} onCover={onCover} onClose={() => setEditing(false)} />}
+      {editing && <ProfileEdit me={me} onAvatar={onAvatar} onCover={onCover} onClose={onEditClose} />}
       </View>
     </ScrollView>
   );
@@ -3604,7 +3707,7 @@ const SET_CATS = [
   ['server', 'server-outline', 'Sunucu', 'Bağlantı testi'],
   ['update', 'cloud-download-outline', 'Güncelleme', 'Sürüm ve güncelleme kontrolü'],
 ];
-function SettingsModal({ prefs, setPrefs, onClose, autoCheck, username, email, onSignOut, onDeleteAccount, onAuto }) {
+function SettingsModal({ prefs, setPrefs, onClose, autoCheck, username, email, onSignOut, onDeleteAccount }) {
   const [cat, setCat] = useState(autoCheck ? 'update' : null);
   const [st, setSt] = useState('idle');
   const [rel, setRel] = useState(null);
@@ -3661,11 +3764,6 @@ function SettingsModal({ prefs, setPrefs, onClose, autoCheck, username, email, o
     ),
     drive: (
       <>
-      {!!ND && (
-        <Box title="Otomatik sürüş kaydı" sub={`Telefon araçta olduğunu algılayınca sürüş kaydı kendiliğinden başlar. Uygulama kapalıyken de çalışır. Uygulamayı açtığında süren sürüş Sürüş ekranında canlı görünür. İstersen sen bitirirsin, bitirmezsen araçtan inince kendiliğinden biter ve listeye eklenir. Konum izninin "Her zaman izin ver" ve Fiziksel aktivite izninin açık olmasını ister.`}>
-          <Chips opts={[['Kapalı', false], ['Açık', true]]} val={!!prefs.auto} onPick={(v) => onAuto(v)} />
-        </Box>
-      )}
       {!!ND && ( // TEŞHİS (geçici)
         <Box title="Algılama kaydı (geçici)" sub="Otomatik kayıt sorunu bulunana kadar duruyor. Kayıt kaçarsa bu ekranın görüntüsünü gönder.">
           {dlog != null && <Text selectable style={[s.itemSub, { marginTop: 10, color: C.text, fontSize: 12 }]}>{dlog || 'Kayıt yok'}</Text>}
@@ -4010,7 +4108,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4454,13 +4552,14 @@ function AppInner({ ready }) {
     } }]);
   };
   const covered = tab === 'profile' && !!profile.cover && !detailOpen;
+  const vt = profile.car && profile.car.vtype === 'moto' ? 'moto' : 'car', gk = (prefs.gauge || {})[vt] || 'digital';
   const TABS = [['drive', 'speedometer', 'Sürüş'], ['map', 'map', 'Harita'], ['board', 'trophy', 'Sıralama'], ['vehicle', 'car-sport', 'Araç'], ['profile', 'person', 'Profil']];
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.root}>
         <StatusBar style={C === LIGHT ? 'dark' : 'light'} />
         {covered && (
-          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 160 }}>
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 100 }}>
             <Image source={{ uri: profile.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.08" /><Stop offset="0.6" stopColor={C.bg} stopOpacity="0.2" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
           </View>
@@ -4468,13 +4567,14 @@ function AppInner({ ready }) {
         <View style={s.hdr}>
           <TouchableOpacity onPress={() => { setMenu(true); loadSocial(); }} style={{ padding: 6 }}><Ionicons name="menu" size={28} color={covered ? '#fff' : C.text} /></TouchableOpacity>
           <Text style={[s.hdrT, covered && { color: '#fff' }]}>ApexDrive</Text>
+          {tab === 'profile' && !detailOpen && <TouchableOpacity onPress={() => setProfEdit(true)} style={{ marginLeft: 'auto', padding: 6, marginRight: 4 }}><Ionicons name="create-outline" size={26} color={covered ? '#fff' : C.text} /></TouchableOpacity>}
         </View>
         <View style={{ flex: 1 }}>
-          {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} />}
+          {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} gk={gk} vt={vt} auto={prefs.auto} onAuto={toggleAuto} />}
           {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
-          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onDetail={setDetailOpen} />}
+          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onDetail={setDetailOpen} editing={profEdit} onEditClose={() => setProfEdit(false)} />}
         </View>
         <View style={s.navWrap} pointerEvents="box-none">
           <View style={s.pill}>
@@ -4501,6 +4601,9 @@ function AppInner({ ready }) {
               ))}
               <View style={{ flex: 1 }} />
               <View style={{ height: 1, backgroundColor: C.line, marginBottom: 6 }} />
+              <TouchableOpacity style={s.dItem} onPress={() => { setMenu(false); setScreen('custom'); }}>
+                <Ionicons name="color-palette-outline" size={24} color={C.accent} /><Text style={s.itemTitle}>Özelleştirme</Text>
+              </TouchableOpacity>
               <TouchableOpacity style={s.dItem} onPress={() => { setMenu(false); setSettingsOpen(true); }}>
                 <Ionicons name="settings-outline" size={24} color={C.accent} /><Text style={s.itemTitle}>Ayarlar</Text>
               </TouchableOpacity>
@@ -4511,13 +4614,14 @@ function AppInner({ ready }) {
         {screen === 'friends' && <FriendsScreen me={profile} onClose={() => setScreen(null)} onChanged={loadSocial} />}
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
+        {screen === 'custom' && <CustomizeScreen prefs={prefs} setPrefs={setPrefs} vt={vt} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'weekly' && <WeeklyScreen trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'explore' && <ExploreScreen regions={regions} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'care' && <CareScreen vehicle={profile.car} vid={activeV} driven={totals(vTrips).dist + (on ? live.dist : 0)} onClose={() => setScreen(null)} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
-        {settingsOpen && <SettingsModal prefs={prefs} setPrefs={setPrefs} autoCheck={autoUpd} username={profile.username} email={sess.user && sess.user.email} onSignOut={doSignOut} onDeleteAccount={doDeleteAccount} onAuto={toggleAuto} onClose={() => { setSettingsOpen(false); setAutoUpd(false); }} />}
+        {settingsOpen && <SettingsModal prefs={prefs} setPrefs={setPrefs} autoCheck={autoUpd} username={profile.username} email={sess.user && sess.user.email} onSignOut={doSignOut} onDeleteAccount={doDeleteAccount} onClose={() => { setSettingsOpen(false); setAutoUpd(false); }} />}
         {!!toast && <View style={s.toastW} pointerEvents="none"><View style={s.toast}><Text style={s.toastT}>{toast}</Text></View></View>}
         {news && <NewsSheet items={news} onClose={() => { AsyncStorage.setItem(NKEY, String(NEWS_VERSION)).catch(() => {}); setNews(null); }} />}
         <DialogHost dlg={dlg} onClose={() => setDlg(null)} />
