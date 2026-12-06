@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect, Polygon, Line, Text as SvgText } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect, Polygon } from 'react-native-svg';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import * as IntentLauncher from 'expo-intent-launcher';
@@ -429,114 +429,70 @@ function TripStats({ t }) {
   );
 }
 
-// ---- Hız kadranları: araba ve motor için ayrı listeler, seçim Özelleştirme'den ----
-const GAUGES = {
-  car: { max: 240, step: 20, list: [['digital', 'Dijital'], ['classic', 'Klasik'], ['arc', 'Yay'], ['semi', 'Yarım kadran'], ['neon', 'Neon halka'], ['bar', 'LED çubuk']] },
-  moto: { max: 280, step: 40, list: [['digital', 'Dijital'], ['retro', 'Retro'], ['tacho', 'Spor'], ['arc', 'Yay'], ['neon', 'Neon halka'], ['bar', 'LED çubuk']] },
+// ---- Özelleştirme: tema ve vurgu rengi ----
+const hslHex = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return Math.round((l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
+const hexHsl = (hex) => {
+  const n = parseInt(hex.slice(1), 16), r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) { s = d / (1 - Math.abs(2 * l - 1)); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; }
+  return { h, s, l };
 };
-const gpt = (cx, cy, r, deg) => { const a = ((deg - 90) * Math.PI) / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
-const garc = (cx, cy, r, a0, a1) => { const [x0, y0] = gpt(cx, cy, r, a0), [x1, y1] = gpt(cx, cy, r, a1); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
-function Gauge({ kind, vt, speed, size }) {
-  const g = GAUGES[vt] || GAUGES.car, accent = vt === 'moto' ? C.warn : C.accent, S = size, c = S / 2, num = Math.round(speed);
-  const f = Math.max(0, Math.min(speed, g.max)) / g.max, A0 = -135, A1 = 135, ang = A0 + (A1 - A0) * f;
-  const zc = (p) => (p < 0.6 ? accent : p < 0.85 ? '#FF9500' : '#FF453A'), wrap = { alignSelf: 'center', marginBottom: 16 };
-  const center = (fs) => (<View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Text style={[s.speed, { fontSize: fs }]}>{num}</Text><Text style={s.speedUnit}>km/s</Text></View>);
-  if (!g.list.some(([k]) => k === kind) || kind === 'digital') return (<View style={s.speedBox}><Text style={s.speed}>{num}</Text><Text style={s.speedUnit}>km/s</Text></View>);
-  if (kind === 'classic' || kind === 'retro' || kind === 'tacho') {
-    const P = { classic: { bg: C.card, rim: C.line, tick: C.dim, num: C.text, needle: accent, zone: null }, retro: { bg: '#EDE4CE', rim: '#B8B2A0', tick: '#2A2A2A', num: '#2A2A2A', needle: '#C0392B', zone: null }, tacho: { bg: '#0B0B0E', rim: '#3A3A40', tick: '#9A9AA3', num: '#FFFFFF', needle: '#FF9500', zone: '#FF453A' } }[kind];
-    const n = g.max / g.step, r = c - 6, items = [];
-    for (let i = 0; i <= n; i++) {
-      const d = A0 + ((A1 - A0) * i) / n, [x1, y1] = gpt(c, c, r - 2, d), [x2, y2] = gpt(c, c, r - 12, d), [tx, ty] = gpt(c, c, r - 26, d), red = P.zone && i / n >= 0.8;
-      items.push(<Line key={'t' + i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={red ? P.zone : P.tick} strokeWidth={2.5} />, <SvgText key={'n' + i} x={tx} y={ty + 4} fontSize={S * 0.045 + 3} fill={red ? P.zone : P.num} textAnchor="middle" fontWeight="700">{i * g.step}</SvgText>);
-    }
-    const [nx, ny] = gpt(c, c, r - 30, ang);
-    return (
-      <View style={wrap}>
-        <Svg width={S} height={S}>
-          <Circle cx={c} cy={c} r={r} fill={P.bg} stroke={P.rim} strokeWidth={4} />
-          {items}
-          <Line x1={c} y1={c} x2={nx} y2={ny} stroke={P.needle} strokeWidth={4} strokeLinecap="round" />
-          <Circle cx={c} cy={c} r={9} fill={P.needle} />
-          <SvgText x={c} y={c + r * 0.55} fontSize={S * 0.14} fill={P.num} textAnchor="middle" fontWeight="800">{num}</SvgText>
-          <SvgText x={c} y={c + r * 0.55 + S * 0.07} fontSize={S * 0.05} fill={P.tick} textAnchor="middle">km/s</SvgText>
-        </Svg>
-      </View>
-    );
-  }
-  if (kind === 'arc') {
-    const r = c - 14;
-    return (
-      <View style={[wrap, { width: S, height: S }]}>
-        <Svg width={S} height={S}>
-          <Path d={garc(c, c, r, A0, A1)} stroke={C.line} strokeWidth={16} strokeLinecap="round" fill="none" />
-          {f > 0.004 && <Path d={garc(c, c, r, A0, ang)} stroke={zc(f)} strokeWidth={16} strokeLinecap="round" fill="none" />}
-        </Svg>
-        {center(S * 0.32)}
-      </View>
-    );
-  }
-  if (kind === 'semi') {
-    const r = c - 14, a = -90 + 180 * f, [nx, ny] = gpt(c, c, r - 8, a);
-    return (
-      <View style={wrap}>
-        <Svg width={S} height={c + S * 0.2}>
-          {[[0, 0.6, accent], [0.6, 0.85, '#FF9500'], [0.85, 1, '#FF453A']].map(([p, q, k]) => <Path key={p} d={garc(c, c, r, -90 + 180 * p, -90 + 180 * q)} stroke={k} strokeWidth={12} fill="none" />)}
-          <Line x1={c} y1={c} x2={nx} y2={ny} stroke={C.text} strokeWidth={4} strokeLinecap="round" />
-          <Circle cx={c} cy={c} r={8} fill={C.text} />
-          <SvgText x={c} y={c + S * 0.17} fontSize={S * 0.16} fill={C.text} textAnchor="middle" fontWeight="800">{num}</SvgText>
-        </Svg>
-      </View>
-    );
-  }
-  if (kind === 'neon') {
-    const N = 45, r = c - 8, ticks = [];
-    for (let i = 0; i < N; i++) {
-      const p = i / (N - 1), [x1, y1] = gpt(c, c, r, A0 + (A1 - A0) * p), [x2, y2] = gpt(c, c, r - 20, A0 + (A1 - A0) * p);
-      ticks.push(<Line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={f > 0 && p <= f ? zc(p) : C.line} strokeWidth={4} strokeLinecap="round" />);
-    }
-    return (
-      <View style={[wrap, { width: S, height: S }]}>
-        <Svg width={S} height={S}>{ticks}</Svg>
-        {center(S * 0.3)}
-      </View>
-    );
-  }
-  const N = 28, w = S / N;
+const mixHex = (a, b, t) => { const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), ch = (sh) => Math.round(((A >> sh) & 255) * (1 - t) + ((B >> sh) & 255) * t); return `#${[16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('')}`; };
+const ACCENTS = [null, '#4FA3FF', '#9B7BFF', '#FF6FB1', '#FF9F43', '#FFD60A', '#34C759', '#FF5A5F'];
+function ColorBar({ value, colors, onChange, onEnd }) {
+  const [W, setW] = useState(1), w = useRef(1), P = useRef({});
+  P.current = { onChange, onEnd };
+  const at = (e) => P.current.onChange(Math.max(0, Math.min(1, e.nativeEvent.locationX / w.current)));
+  const pan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: at,
+    onPanResponderMove: at,
+    onPanResponderRelease: () => P.current.onEnd(),
+  })).current;
   return (
-    <View style={[wrap, { width: S }]}>
-      <View style={{ alignItems: 'center' }}><Text style={[s.speed, { fontSize: S * 0.36 }]}>{num}</Text><Text style={s.speedUnit}>km/s</Text></View>
-      <Svg width={S} height={28} style={{ marginTop: 10 }}>
-        {Array.from({ length: N }, (_, i) => { const p = i / (N - 1); return <Rect key={i} x={i * w + 1.5} y={0} width={w - 3} height={28} rx={3} fill={f > 0 && p <= f ? zc(p) : C.line} />; })}
-      </Svg>
+    <View style={{ height: 36, marginTop: 12 }} onLayout={(e) => { w.current = e.nativeEvent.layout.width; setW(e.nativeEvent.layout.width); }} {...pan.panHandlers}>
+      <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', borderRadius: 18, overflow: 'hidden' }}>{colors.map((c, i) => <View key={i} style={{ flex: 1, backgroundColor: c }} />)}</View>
+      <View pointerEvents="none" style={{ position: 'absolute', top: -3, left: Math.max(0, Math.min(W - 10, value * W - 5)), width: 10, height: 42, borderRadius: 5, backgroundColor: '#fff', borderWidth: 1, borderColor: '#0008' }} />
     </View>
   );
 }
-function CustomizeScreen({ prefs, setPrefs, vt, car, onClose }) {
-  const g = GAUGES[vt], cur = (prefs.gauge || {})[vt] || 'digital', demo = vt === 'moto' ? 96 : 120;
+function CustomizeScreen({ prefs, setPrefs, light, onClose }) {
+  const [hl, setHl] = useState(() => hexHsl(prefs.accent || C.accent)), hr = useRef(hl), pr = useRef(prefs);
+  hr.current = hl; pr.current = { prefs, setPrefs };
+  const commit = () => pr.current.setPrefs({ ...pr.current.prefs, accent: hslHex(hr.current.h, hr.current.s, hr.current.l) });
+  const def = light ? LIGHT.accent : DARK.accent;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Özelleştirme</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
-          <Text style={s.sec}>Hız kadranı · {vt === 'moto' ? 'Motor' : 'Araba'}</Text>
-          <Text style={s.itemSub}>{car ? `${car.brand} ${car.model} seçili. ` : ''}Araç sekmesinden aracı değiştirirsen diğer türün kadranları gelir.</Text>
-          {g.list.map(([k, l]) => (
-            <TouchableOpacity key={k} style={[s.item, { marginTop: 12, alignItems: 'center' }, cur === k && { borderWidth: 2, borderColor: C.accent }]} onPress={() => setPrefs({ ...prefs, gauge: { ...(prefs.gauge || {}), [vt]: k } })}>
-              <Text style={[s.itemTitle, { alignSelf: 'flex-start', marginBottom: 8 }]}>{l}{cur === k ? '  ✓' : ''}</Text>
-              <Gauge kind={k} vt={vt} speed={demo} size={170} />
-            </TouchableOpacity>
-          ))}
+          <Text style={s.sec}>Tema</Text>
+          <Chips opts={[['Sistem', 'system'], ['Karanlık', 'dark'], ['Aydınlık', 'light']]} val={prefs.theme} onPick={(v) => setPrefs({ ...prefs, theme: v })} />
+          <Text style={s.sec}>Vurgu rengi</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            {ACCENTS.map((c) => (
+              <TouchableOpacity key={String(c)} onPress={() => { setPrefs({ ...prefs, accent: c }); setHl(hexHsl(c || def)); }} style={[s.dot, { width: 40, height: 40, borderRadius: 20, backgroundColor: c || def, borderColor: (prefs.accent || null) === c ? C.text : C.line }]} />
+            ))}
+          </View>
+          <Text style={[s.itemSub, { marginTop: 18 }]}>Ton</Text>
+          <ColorBar value={hl.h / 360} colors={Array.from({ length: 24 }, (_, i) => hslHex((i * 360) / 24, hl.s, hl.l))} onChange={(v) => setHl((p) => ({ ...p, h: v * 360 }))} onEnd={commit} />
+          <Text style={[s.itemSub, { marginTop: 18 }]}>Parlaklık</Text>
+          <ColorBar value={(hl.l - 0.3) / 0.5} colors={Array.from({ length: 16 }, (_, i) => hslHex(hl.h, hl.s, 0.3 + (0.5 * i) / 15))} onChange={(v) => setHl((p) => ({ ...p, l: 0.3 + 0.5 * v }))} onEnd={commit} />
         </ScrollView>
       </SafeAreaView>
     </Modal>
   );
 }
-function Drive({ on, live, onStart, onStop, gk, vt, auto, onAuto }) {
-  const S = Math.min(240, Dimensions.get('window').width - 80);
+function Drive({ on, live, onStart, onStop, auto, onAuto }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }}>
       <Text style={s.title}>Sürüş</Text>
-      <Gauge kind={gk} vt={vt} speed={live.speed} size={S} />
+      <View style={s.speedBox}>
+        <Text style={s.speed}>{Math.round(live.speed)}</Text>
+        <Text style={s.speedUnit}>km/s</Text>
+      </View>
       <Grid>
         <Card icon="navigate" color={C.accent} label="Mesafe" value={live.dist.toFixed(2)} unit="km" />
         <Card icon="time" color={C.warn} label="Süre" value={fmtTime(live.secs)} />
@@ -3700,7 +3656,6 @@ function ClubsScreen({ me, onClose, openId }) {
 
 const SET_CATS = [
   ['account', 'person-circle-outline', 'Hesap', 'E-posta ve çıkış'],
-  ['look', 'color-palette-outline', 'Görünüm', 'Tema'],
   ['drive', 'speedometer-outline', 'Sürüş ve veriler', 'Rota kaydı saklama süresi'],
   ['privacy', 'lock-closed-outline', 'Gizlilik ve konum', 'Görünürlük ve hikaye kapsamı'],
   ['notif', 'notifications-outline', 'Bildirimler', 'Gazlama bildirimleri, arka plan izinleri'],
@@ -3758,9 +3713,6 @@ function SettingsModal({ prefs, setPrefs, onClose, autoCheck, username, email, o
         <TouchableOpacity style={[s.btn, { backgroundColor: '#FF453A22' }]} onPress={onSignOut}><Text style={[s.btnText, { color: '#FF6B6B' }]}>Çıkış yap</Text></TouchableOpacity>
         <TouchableOpacity style={[s.btn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#FF453A66', marginTop: 10 }]} onPress={onDeleteAccount}><Text style={[s.btnText, { color: '#FF6B6B' }]}>Hesabı sil</Text></TouchableOpacity>
       </>
-    ),
-    look: (
-      <Box title="Tema" sub="Uygulamanın renk düzeni."><Chips opts={[['Sistem', 'system'], ['Karanlık', 'dark'], ['Aydınlık', 'light']]} val={prefs.theme} onPick={(v) => setPrefs({ ...prefs, theme: v })} /></Box>
     ),
     drive: (
       <>
@@ -4097,7 +4049,7 @@ function AppInner({ ready }) {
   }, []);
   const [prefs, setPrefs] = useState({ theme: 'system', keepDays: 14, visible: false, daily: 1, scope: 'il', auto: false });
   const eff = prefs.theme === 'system' ? (sysScheme === 'light' ? 'light' : 'dark') : prefs.theme;
-  if (curTheme !== eff) { curTheme = eff; C = eff === 'light' ? LIGHT : DARK; s = mk(); }
+  if (curTheme !== eff + (prefs.accent || '')) { curTheme = eff + (prefs.accent || ''); const B = eff === 'light' ? LIGHT : DARK; C = prefs.accent ? { ...B, accent: prefs.accent, sel: mixHex(B.card, prefs.accent, 0.2) } : B; s = mk(); }
   const [menu, setMenu] = useState(false), [screen, setScreen] = useState(null), [cellStore, setCellStore] = useState([]);
   const pLoaded = useRef(false), tripsReady = useRef(false), importing = useRef(false), uiReady = useRef(false), autoGen = useRef(0), ar = useRef({ id: '', n: 0 });
   const [pReady, setPReady] = useState(false);
@@ -4505,7 +4457,7 @@ function AppInner({ ready }) {
 
   ME.user = profile ? profile.username : '';
   ME.car = profile && profile.car ? `${profile.car.brand} ${profile.car.model}` : '';
-  const shell = (child) => (<SafeAreaProvider><SafeAreaView style={s.root}><StatusBar style={C === LIGHT ? 'dark' : 'light'} />{child}<DialogHost dlg={dlg} onClose={() => setDlg(null)} /></SafeAreaView></SafeAreaProvider>);
+  const shell = (child) => (<SafeAreaProvider><SafeAreaView style={s.root}><StatusBar style={eff === 'light' ? 'dark' : 'light'} />{child}<DialogHost dlg={dlg} onClose={() => setDlg(null)} /></SafeAreaView></SafeAreaProvider>);
   if (profile === undefined || (online && acct === 'loading')) return <View style={s.root} />;
   if (online && acct === 'out') return shell(<LoginScreen onDone={() => { setLink('wait'); setAcct('in'); }} />);
   if (online && link === 'wait' && !(profile && profile.linked)) return shell(<View style={s.center}><ActivityIndicator color={C.accent} /></View>);
@@ -4552,14 +4504,13 @@ function AppInner({ ready }) {
     } }]);
   };
   const covered = tab === 'profile' && !!profile.cover && !detailOpen;
-  const vt = profile.car && profile.car.vtype === 'moto' ? 'moto' : 'car', gk = (prefs.gauge || {})[vt] || 'digital';
   const TABS = [['drive', 'speedometer', 'Sürüş'], ['map', 'map', 'Harita'], ['board', 'trophy', 'Sıralama'], ['vehicle', 'car-sport', 'Araç'], ['profile', 'person', 'Profil']];
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.root}>
-        <StatusBar style={C === LIGHT ? 'dark' : 'light'} />
+        <StatusBar style={eff === 'light' ? 'dark' : 'light'} />
         {covered && (
-          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 100 }}>
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 165 }}>
             <Image source={{ uri: profile.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.08" /><Stop offset="0.6" stopColor={C.bg} stopOpacity="0.2" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
           </View>
@@ -4570,7 +4521,7 @@ function AppInner({ ready }) {
           {tab === 'profile' && !detailOpen && <TouchableOpacity onPress={() => setProfEdit(true)} style={{ marginLeft: 'auto', padding: 6, marginRight: 4 }}><Ionicons name="create-outline" size={26} color={covered ? '#fff' : C.text} /></TouchableOpacity>}
         </View>
         <View style={{ flex: 1 }}>
-          {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} gk={gk} vt={vt} auto={prefs.auto} onAuto={toggleAuto} />}
+          {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} auto={prefs.auto} onAuto={toggleAuto} />}
           {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
@@ -4614,7 +4565,7 @@ function AppInner({ ready }) {
         {screen === 'friends' && <FriendsScreen me={profile} onClose={() => setScreen(null)} onChanged={loadSocial} />}
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
-        {screen === 'custom' && <CustomizeScreen prefs={prefs} setPrefs={setPrefs} vt={vt} car={profile.car} onClose={() => setScreen(null)} />}
+        {screen === 'custom' && <CustomizeScreen prefs={prefs} setPrefs={setPrefs} light={eff === 'light'} onClose={() => setScreen(null)} />}
         {screen === 'weekly' && <WeeklyScreen trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'explore' && <ExploreScreen regions={regions} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} onClose={() => setScreen(null)} />}
