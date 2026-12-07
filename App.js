@@ -687,34 +687,6 @@ function MonthlyScreen({ trips, name, car, onClose }) {
   );
 }
 
-function WeeklyScreen({ trips, onClose }) {
-  const start = weekStart(Date.now()), tasks = weekTasks(trips, start), st = weekStats(trips), left = Math.max(1, Math.ceil((start + 7 * 864e5 - Date.now()) / 864e5));
-  return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={s.root}>
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Haftalık Görevler</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
-          <Text style={[s.itemSub, { marginBottom: 14 }]}>Hafta pazartesi başlar · {left} gün kaldı</Text>
-          {tasks.map((b) => (
-            <View key={b.id} style={[s.item, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
-              <View style={[s.pAv, { width: 52, height: 52, borderRadius: 26, marginVertical: 0, borderColor: b.done ? '#34C759' : C.line }]}><Ionicons name={b.icon} size={26} color={b.done ? '#34C759' : C.dim} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.itemTitle}>{b.title}</Text>
-                <View style={[s.rbar, { marginTop: 8 }]}><View style={[s.rfill, { width: `${Math.min(100, (b.cur / b.goal) * 100)}%` }]} /></View>
-              </View>
-              {b.done ? <Ionicons name="checkmark-circle" size={24} color="#34C759" /> : <Text style={s.itemSub}>{Math.floor(b.cur)}/{b.goal}</Text>}
-            </View>
-          ))}
-          <Grid>
-            <Card icon="checkmark-done" color="#34C759" label="Tamamlanan görev" value={st.done} />
-            <Card icon="ribbon" color="#FFD60A" label="Tam hafta" value={st.full} />
-          </Grid>
-          <Text style={s.hint}>Görev rozetleri Başarımlar ekranında.</Text>
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
-  );
-}
 const IL_N = Object.fromEntries('adana:15,adiyaman:9,afyonkarahisar:18,agri:8,aksaray:7,amasya:7,ankara:25,antalya:19,ardahan:6,artvin:8,aydin:17,balikesir:20,bartin:4,batman:6,bayburt:3,bilecik:8,bingol:8,bitlis:7,bolu:9,burdur:11,bursa:17,canakkale:12,cankiri:12,corum:14,denizli:19,diyarbakir:17,duzce:8,edirne:9,elazig:11,erzincan:9,erzurum:20,eskisehir:14,gaziantep:9,giresun:16,gumushane:6,hakkari:4,hatay:15,igdir:4,isparta:13,istanbul:39,izmir:30,kahramanmaras:11,karabuk:6,karaman:6,kars:8,kastamonu:20,kayseri:16,kilis:4,kirikkale:9,kirklareli:8,kirsehir:7,kocaeli:12,konya:31,kutahya:13,malatya:13,manisa:17,mardin:10,mersin:13,mugla:13,mus:6,nevsehir:8,nigde:6,ordu:19,osmaniye:7,rize:12,sakarya:16,samsun:17,siirt:7,sinop:9,sivas:17,sanliurfa:13,sirnak:7,tekirdag:11,tokat:12,trabzon:18,tunceli:8,usak:6,van:13,yalova:6,yozgat:14,zonguldak:8'.split(',').map((x) => { const [k, n] = x.split(':'); return [k, +n]; }));
 const ilKey = (x) => String(x || '').toLocaleLowerCase('tr').replace(/[âäçğıîöşüû]/g, (c) => ({ â: 'a', ä: 'a', ç: 'c', ğ: 'g', ı: 'i', î: 'i', ö: 'o', ş: 's', ü: 'u', û: 'u' }[c])).replace(/\s*(province|ili)$/, '').trim();
 function ExploreScreen({ regions, onClose }) {
@@ -745,28 +717,44 @@ function ExploreScreen({ regions, onClose }) {
     </Modal>
   );
 }
-function AchvScreen({ badges, got, onClose }) {
-  const n = badges.filter((b) => got[b.id] || b.done).length;
+function AchvScreen({ badges, got, trips, onClose }) {
+  const [tab, setTab] = useState('ach'), n = badges.filter((b) => got[b.id] || b.done).length;
+  const start = weekStart(Date.now()), tasks = weekTasks(trips, start), st = weekStats(trips), left = Math.max(1, Math.ceil((start + 7 * 864e5 - Date.now()) / 864e5));
+  const row = (b, ok, col, sub, bar, key) => (
+    <View key={key} style={[s.item, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
+      <View style={[s.pAv, { width: 52, height: 52, borderRadius: 26, marginVertical: 0, borderColor: ok ? col : C.line }]}><Ionicons name={b.icon} size={26} color={ok ? col : C.dim} /></View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.itemTitle}>{b.title}</Text>
+        {!!sub && <Text style={s.itemSub}>{sub}</Text>}
+        {bar && !ok && <View style={[s.rbar, { marginTop: 8 }]}><View style={[s.rfill, { width: `${Math.min(100, (b.cur / b.goal) * 100)}%` }]} /></View>}
+      </View>
+      {ok ? <Ionicons name="checkmark-circle" size={24} color="#34C759" /> : <Text style={s.itemSub}>{Math.floor(b.cur)}/{b.goal}</Text>}
+    </View>
+  );
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Başarımlar</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
-          <Text style={[s.itemSub, { marginBottom: 14 }]}>{n} / {badges.length} rozet kazandın</Text>
-          {badges.map((b) => {
-            const ok = !!got[b.id] || b.done;
-            return (
-              <View key={b.id} style={[s.item, { flexDirection: 'row', alignItems: 'center', gap: 14, opacity: ok ? 1 : 0.75 }]}>
-                <View style={[s.pAv, { width: 52, height: 52, borderRadius: 26, marginVertical: 0, borderColor: ok ? '#FFD60A' : C.line }]}><Ionicons name={b.icon} size={26} color={ok ? '#FFD60A' : C.dim} /></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.itemTitle}>{b.title}</Text>
-                  <Text style={s.itemSub}>{b.desc}</Text>
-                  {!ok && <View style={[s.rbar, { marginTop: 8 }]}><View style={[s.rfill, { width: `${Math.min(100, (b.cur / b.goal) * 100)}%` }]} /></View>}
-                </View>
-                {ok ? <Ionicons name="checkmark-circle" size={24} color="#34C759" /> : <Text style={s.itemSub}>{Math.floor(b.cur)}/{b.goal}</Text>}
-              </View>
-            );
-          })}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>{tab === 'ach' ? 'Başarımlar' : 'Haftalık Görevler'}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: C.line, marginBottom: 14 }}>
+            {[['ach', 'trophy-outline'], ['week', 'checkbox-outline']].map(([k, ic]) => (
+              <TouchableOpacity key={k} onPress={() => setTab(k)} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderBottomWidth: 2, marginBottom: -1, borderBottomColor: tab === k ? C.accent : 'transparent' }}>
+                <Ionicons name={ic} size={22} color={tab === k ? C.accent : C.dim} />
+              </TouchableOpacity>
+            ))}
+          </View>
+          {tab === 'ach' && (<>
+            <Text style={[s.itemSub, { marginBottom: 14 }]}>{n} / {badges.length} rozet kazandın</Text>
+            {badges.map((b) => { const ok = !!got[b.id] || b.done; return row(b, ok, '#FFD60A', b.desc, true, b.id); })}
+          </>)}
+          {tab === 'week' && (<>
+            <Grid>
+              <Card icon="checkmark-done" color="#34C759" label="Tamamlanan görev" value={st.done} />
+              <Card icon="ribbon" color="#FFD60A" label="Tam hafta" value={st.full} />
+            </Grid>
+            <Text style={[s.itemSub, { marginVertical: 14 }]}>Hafta pazartesi başlar · {left} gün kaldı</Text>
+            {tasks.map((b) => row(b, b.done, '#34C759', '', true, b.id))}
+          </>)}
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -4583,7 +4571,7 @@ function AppInner({ ready }) {
           <View style={s.dBg}>
             <View style={s.dPanel}>
               <Text style={[s.title, { marginBottom: 24 }]}>Menü</Text>
-              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['weekly', 'checkbox-outline', 'Haftalık Görevler'], ['explore', 'compass', 'Keşif'], ['monthly', 'stats-chart', 'Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
+              {[['friends', 'person-add', 'Arkadaşlar'], ['clubs', 'people', 'Kulüpler'], ['launch', 'speedometer', 'Launch Control'], ['achv', 'trophy', 'Başarımlar'], ['explore', 'compass', 'Keşif'], ['monthly', 'stats-chart', 'Özet'], ['care', 'construct', 'Bakım ve Yakıt']].map(([k, ic, l]) => (
                 <TouchableOpacity key={k} style={s.dItem} onPress={() => { setMenu(false); setScreen(k); }}><Ionicons name={ic} size={24} color={C.accent} /><Text style={s.itemTitle}>{l}</Text>{k === 'friends' && social.incoming > 0 && <View style={{ backgroundColor: '#FF453A', borderRadius: 11, minWidth: 22, height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}><Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{social.incoming}</Text></View>}</TouchableOpacity>
               ))}
               <View style={{ flex: 1 }} />
@@ -4602,9 +4590,8 @@ function AppInner({ ready }) {
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
         {screen === 'custom' && <CustomizeScreen prefs={prefs} setPrefs={setPrefs} light={eff === 'light'} onClose={() => setScreen(null)} />}
-        {screen === 'weekly' && <WeeklyScreen trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'explore' && <ExploreScreen regions={regions} onClose={() => setScreen(null)} />}
-        {screen === 'achv' && <AchvScreen badges={badges} got={got} onClose={() => setScreen(null)} />}
+        {screen === 'achv' && <AchvScreen badges={badges} got={got} trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'care' && <CareScreen vehicle={profile.car} vid={activeV} driven={totals(vTrips).dist + (on ? live.dist : 0)} onClose={() => setScreen(null)} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
