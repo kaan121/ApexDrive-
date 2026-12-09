@@ -24,6 +24,7 @@ class ApexDriveModule : Module() {
           }
         } else {
           Transitions.unregister(c)
+          Geo.clear(c)
           DriveService.stop(c)
           promise.resolve(true)
         }
