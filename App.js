@@ -233,7 +233,7 @@ function tripFromPoints(ps, veh) {
   const d = replayPoints(ps, veh);
   d.savedAt = ps[ps.length - 1][0];
   const ok = d.dist >= 0.3 && d.max >= 20; // GPS kayması: yerinde dururken oluşan sahte sürüşler atılır
-  ND.addLog(`iceri aktarildi: ${ps.length} nokta, ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
+  ND.addLog(`iceri aktarildi: ${ps.length} nokta, ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0} -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
   return ok ? buildTrip(d, true) : null;
 }
 
@@ -277,12 +277,12 @@ function smooth(d, c, t, v) {
 function processLoc(loc) {
   if (!driving) return;
   const c = loc.coords, t = loc.timestamp, d = R;
-  if (c.accuracy > 22) return;
+  if (c.accuracy > (d.auto ? 40 : 22)) { d.rA = (d.rA || 0) + 1; return; } // otomatik kayıtta yerel katman 50 m üstünü zaten eledi; 22-40 m arası noktalar mesafeyi kaybettirmesin
   const dt = d.last ? (t - d.last.t) / 1000 : 0;
   const v = c.speed != null && c.speed >= 0 ? c.speed : dt > 0 ? Math.min((hav(d.last.c, c) * 1000) / dt, 80) : 0;
   if (d.last && d.kf) { // GPS sıçraması: mantıksız uzak nokta atılır
     const jump = hav({ latitude: d.kf.lat, longitude: d.kf.lon }, c) * 1000;
-    if (dt > 0 && jump > (Math.max(v, d.last.v) + 3) * dt * 2 + c.accuracy + 15 && d.rej < 4) { d.rej++; return; }
+    if (dt > 0 && jump > (Math.max(v, d.last.v) + 3) * dt * 2 + c.accuracy + 15 && d.rej < 4) { d.rej++; d.rJ = (d.rJ || 0) + 1; return; }
   }
   d.rej = 0;
   const kf = smooth(d, c, t, v), pos = { latitude: kf.lat, longitude: kf.lon };
@@ -303,6 +303,7 @@ function processLoc(loc) {
     }
     d.maxG = Math.max(d.maxG, Math.min(Math.sqrt(d.aS * d.aS + d.latS * d.latS) / G, 2.5));
   }
+  if (d.last && dt >= 10 && dt < 90 && Math.max(v, d.last.v) > 1.5) { const gd = hav(d.last.pos, pos); if (gd * 1000 < (Math.max(v, d.last.v) + 5) * dt * 1.5 + 30) d.dist += gd; } // noktalar arasında boşluk kalırsa (zayıf sinyal) kat edilen mesafe kaybolmasın
   if (v >= 2) { d.moved = true; d.stopped = false; d.stillSince = 0; }
   else if (v < 1) { if (!d.stillSince) d.stillSince = t; if (d.moved && !d.stopped && t - d.stillSince >= 4000) { d.stops++; d.stopped = true; } }
   if (v * 3.6 < 400 && v > 1) d.max = Math.max(d.max, v * 3.6);
