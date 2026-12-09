@@ -2,6 +2,7 @@
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <application>
     <receiver android:name="expo.modules.apexdrive.TransitionReceiver" android:exported="false" />
+    <receiver android:name="expo.modules.apexdrive.GeofenceReceiver" android:exported="false" />
     <receiver android:name="expo.modules.apexdrive.BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
