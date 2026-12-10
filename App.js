@@ -1370,7 +1370,7 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
   );
 }
 function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onDetail, editing, onEditClose }) {
-  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null);
+  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [openF, setOpenF] = useState(null);
   useBack(!!sel, () => setSel(null));
   useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
@@ -1379,6 +1379,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
   const usedTags = TRIP_TAGS.filter((g) => trips.some((t) => t.tag === g)), tf = usedTags.includes(tagF) ? tagF : null;
+  const monthLabel = (k) => new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' });
   const mTrips = trips.filter((t) => ym(t.start) === mk && (!tf || t.tag === tf));
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
@@ -1415,14 +1416,20 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
       )}
       {ptab === 'logs' && (
         <View style={{ marginTop: 4 }}>
-          {keys.length > 0 && <Chips opts={keys.map((k) => [new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={mk} onPick={setMSel} />}
-          {usedTags.length > 0 && <Chips opts={[['Tümü', null], ...usedTags.map((g) => [g, g])]} val={tf} onPick={setTagF} />}
+          {keys.length > 0 && (
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 'm' ? null : 'm')}><Text style={s.navText}>{monthLabel(mk)}</Text><Ionicons name={openF === 'm' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>
+              {usedTags.length > 0 && <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 't' ? null : 't')}><Text style={s.navText}>{tf || 'Tüm etiketler'}</Text><Ionicons name={openF === 't' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>}
+            </View>
+          )}
+          {openF === 'm' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{keys.map((k) => <TouchableOpacity key={k} style={{ paddingVertical: 12 }} onPress={() => { setMSel(k); setOpenF(null); }}><Text style={[s.itemTitle, k === mk && { color: C.accent }]}>{monthLabel(k)}</Text></TouchableOpacity>)}</View>}
+          {openF === 't' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{[null, ...usedTags].map((g) => <TouchableOpacity key={String(g)} style={{ paddingVertical: 12 }} onPress={() => { setTagF(g); setOpenF(null); }}><Text style={[s.itemTitle, g === tf && { color: C.accent }]}>{g || 'Tüm etiketler'}</Text></TouchableOpacity>)}</View>}
           {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
           <View style={{ marginTop: 12 }}>
             {mTrips.map((t) => (
               <TouchableOpacity key={t.id} style={s.item} onPress={() => setSel(t)}>
                 <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
-                <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s{t.tag ? ` • ${t.tag}` : ''}</Text>
+                <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s • durma {fmtDur(t.still || 0)}{t.tag ? ` • ${t.tag}` : ''}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -1559,24 +1566,9 @@ function placeGroups(regions, curKey) {
   return list;
 }
 const placeLabel = (k) => { if (!k) return ''; const [, il, nm] = k.split('|'); return !nm || nm === il ? `${il || nm || ''} (il geneli)` : `${nm}${il ? ', ' + il : ''}`; };
+const mTs = (u) => { const m = /reg_(\d+)_/.exec(String(u)); return m ? +m[1] : 0; };
+const mediaOf = (r) => [...r.photos.map((u) => ({ key: u, uri: u })), ...r.videos.map((u) => ({ key: u, uri: u, video: true }))].sort((a, b) => mTs(a.key) - mTs(b.key));
 const mediaCount = (r) => { const m = regionMedia(r || {}); return m.photos.length + m.videos.length; };
-
-function VideoViewer({ uri, onClose, onDelete }) {
-  return (
-    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}>
-        <Video source={{ uri }} style={{ width: '100%', height: '80%' }} useNativeControls resizeMode={ResizeMode.CONTAIN} shouldPlay />
-        <View style={s.pvTop}>
-          <View />
-          <View style={{ flexDirection: 'row', gap: 22 }}>
-            <TouchableOpacity onPress={() => onDelete(uri)}><Ionicons name="trash-outline" size={26} color="#fff" /></TouchableOpacity>
-            <TouchableOpacity onPress={onClose}><Ionicons name="close" size={30} color="#fff" /></TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
 
 // "Nereye ekleyeceksin?": yer seç (il geneli ya da ilçe/bölge), altından fotoğraf ya da video ekle
 function MediaAddSheet({ regions, cur, recent, initKey, onPick, onClose }) {
@@ -1627,10 +1619,10 @@ function MediaAddSheet({ regions, cur, recent, initKey, onPick, onClose }) {
 }
 
 function PhotosView({ regions, cur, openAdd, addHere, delMedia }) {
-  const [view, setView] = useState(null), [vid, setVid] = useState(null);
+  const [view, setView] = useState(null), T = Math.floor((Dimensions.get('window').width - 56) / 3);
   const groups = placeGroups(regions, cur && cur.key).map((g) => ({ ...g, items: g.items.filter((r) => r.photos.length || r.videos.length) })).filter((g) => g.items.length), all = groups.flatMap((g) => g.items);
   const ask = (k, u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delMedia(k, u) }]);
-  const vp = view ? (all.find((x) => x.k === view.k) || { photos: [] }).photos : [];
+  const vr = view ? all.find((x) => x.k === view.k) : null;
   return (
     <>
     <ScrollView style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} contentContainerStyle={{ padding: 20, paddingTop: 70, paddingBottom: 120 }}>
@@ -1644,25 +1636,23 @@ function PhotosView({ regions, cur, openAdd, addHere, delMedia }) {
               <View key={r.k} style={{ marginBottom: 18 }}>
                 <Text style={[s.itemTitle, { marginBottom: 8 }]}>{title}</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {r.photos.map((u, i) => (
-                    <TouchableOpacity key={u} style={s.gph} onPress={() => setView({ k: r.k, i })} onLongPress={() => ask(r.k, u)}>
-                      <Image source={{ uri: u }} style={{ width: '100%', height: '100%', borderRadius: 16 }} />
+                  {mediaOf(r).map((m, i) => (
+                    <TouchableOpacity key={m.key} style={{ width: T, height: T }} onPress={() => setView({ k: r.k, i })} onLongPress={() => ask(r.k, m.key)}>
+                      {m.video ? (
+                        <View style={{ width: T, height: T, borderRadius: 16, backgroundColor: '#111', borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
+                          <Ionicons name="play-circle" size={40} color="#fff" /><Text style={{ position: 'absolute', left: 8, bottom: 6, color: '#fff', fontSize: 11, fontWeight: '700' }}>VİDEO</Text>
+                        </View>
+                      ) : <Image source={{ uri: m.uri }} style={{ width: T, height: T, borderRadius: 16 }} />}
                     </TouchableOpacity>
                   ))}
-                  {r.videos.map((u) => (
-                    <TouchableOpacity key={u} style={[s.gph, { backgroundColor: '#000', borderRadius: 16, alignItems: 'center', justifyContent: 'center' }]} onPress={() => setVid({ k: r.k, u })} onLongPress={() => ask(r.k, u)}>
-                      <Ionicons name="play-circle" size={40} color="#fff" /><Text style={{ position: 'absolute', left: 8, bottom: 6, color: '#fff', fontSize: 11, fontWeight: '700' }}>VİDEO</Text>
-                    </TouchableOpacity>
-                  ))}
-                  <TouchableOpacity style={[s.gph, { alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderRadius: 16 }]} onPress={() => addHere(r.k, r.name)}><Ionicons name="add" size={32} color={C.accent} /></TouchableOpacity>
+                  <TouchableOpacity style={{ width: T, height: T, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }} onPress={() => addHere(r.k, r.name)}><Ionicons name="add" size={32} color={C.accent} /></TouchableOpacity>
                 </View>
               </View>
             );
           })}
         </View>
       ))}
-      {view && <Gallery items={vp.map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => ask(view.k, u)} />}
-      {vid && <VideoViewer uri={vid.u} onClose={() => setVid(null)} onDelete={(u) => { setVid(null); ask(vid.k, u); }} />}
+      {view && vr && <Gallery items={mediaOf(vr)} start={view.i} onClose={() => setView(null)} onDelete={(u) => ask(view.k, u)} />}
     </ScrollView>
     <TouchableOpacity style={s.addFab} onPress={() => openAdd(cur ? cur.key : null)}><Ionicons name="add" size={32} color="#06101F" /></TouchableOpacity>
     </>
@@ -3858,9 +3848,10 @@ function DialogHost({ dlg, onClose }) {
 
 // ---- Fotoğraf galerisi: sağa sola kaydır, iki parmak ya da çift dokunmayla yakınlaştır, geri tuşu ya da X ile kapat ----
 // items: [{ key, uri }] ya da [{ key, id }] (id: kulüp mesajı, görsel gerektikçe yüklenir)
-function GalleryPage({ item, w, h, onZoom }) {
+function GalleryPage({ item, w, h, onZoom, active }) {
   const [u, setU] = useState(item.uri || mcache.get(item.id) || null);
   useEffect(() => { if (!u && item.id) loadMedia(item.id).then(setU).catch(() => {}); }, []);
+  if (item.video) return <View style={{ width: w, height: h, justifyContent: 'center', alignItems: 'center' }}><Video source={{ uri: item.uri }} style={{ width: w, height: h * 0.8 }} useNativeControls resizeMode={ResizeMode.CONTAIN} shouldPlay={active} /></View>;
   return <View style={{ width: w, height: h, justifyContent: 'center', alignItems: 'center' }}>{u ? <ZoomImage uri={u} w={w} h={h * 0.8} onZoom={onZoom} /> : <ActivityIndicator color="#fff" />}</View>;
 }
 function Gallery({ items, start, onClose, onDelete }) {
@@ -3873,7 +3864,7 @@ function Gallery({ items, start, onClose, onDelete }) {
         <FlatList data={items} horizontal pagingEnabled scrollEnabled={!zoom} showsHorizontalScrollIndicator={false} initialScrollIndex={Math.min(start, Math.max(0, items.length - 1))} keyExtractor={(x) => String(x.key)}
           getItemLayout={(_, k) => ({ length: W, offset: W * k, index: k })} windowSize={3} initialNumToRender={1} maxToRenderPerBatch={1} removeClippedSubviews
           onMomentumScrollEnd={(e) => setI(Math.round(e.nativeEvent.contentOffset.x / W))}
-          renderItem={({ item }) => <GalleryPage item={item} w={W} h={H} onZoom={setZoom} />} />
+          renderItem={({ item, index }) => <GalleryPage item={item} w={W} h={H} onZoom={setZoom} active={index === i} />} />
         <View style={s.pvTop}>
           <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>{Math.min(i, items.length - 1) + 1} / {items.length}</Text>
           <View style={{ flexDirection: 'row', gap: 22 }}>
@@ -4682,7 +4673,6 @@ const mk = () => StyleSheet.create({
   pLetter: { color: C.accent, fontSize: 20, fontWeight: '800' },
   pBlock: { width: '92%', backgroundColor: C.card, borderTopLeftRadius: 14, borderTopRightRadius: 14, borderWidth: 1, borderBottomWidth: 0, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   fpill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
-  gph: { width: '31%', aspectRatio: 1 },
   shL: { color: '#FFFFFFCC', fontSize: 13 },
   shV: { color: '#fff', fontSize: 34, fontWeight: '800' },
   shBrand: { color: '#fff', fontSize: 22, fontWeight: '800', fontStyle: 'italic' },
