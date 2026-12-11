@@ -417,6 +417,7 @@ function TripStats({ t }) {
       <Card wide icon="ribbon" color={scoreInfo(tripScore(t))[1]} label={`Sürüş puanı · ${scoreInfo(tripScore(t))[0]}`} value={tripScore(t)} unit="/ 100" />
       <Card icon="navigate" color={C.accent} label="Mesafe" value={t.dist.toFixed(1)} unit="km" />
       <Card icon="time" color={C.warn} label="Süre" value={fmtTime(t.duration)} />
+      <Card wide icon="pause-circle" color="#BF5AF2" label="Durma süresi" value={fmtDur(t.still || 0)} />
       <Card icon="flash" color="#FF453A" label="Maks. hız" value={Math.round(t.max)} unit="km/s" />
       <Card icon="speedometer" color="#34C759" label="Ort. hız" value={Math.round(Math.min(t.avg, t.max))} unit="km/s" />
       <Card icon="arrow-undo" color="#5B5BE0" label="Sol dönüş" value={t.left || 0} />
@@ -1342,6 +1343,23 @@ function LaunchSection({ runs }) {
   );
 }
 const TRIP_TAGS = ['İş', 'Tatil', 'Pist', 'Günlük', 'Gezi'];
+const TAG_COL = { İş: '#5B5BE0', Tatil: '#FF9500', Pist: '#FF453A', Günlük: '#34C759', Gezi: '#BF5AF2' };
+function TagSheet({ title, cur, onPick, onClose }) {
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end' }}>
+        <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{title}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {TRIP_TAGS.map((g) => <TouchableOpacity key={g} style={[s.fpill, { borderWidth: 1, borderColor: TAG_COL[g], backgroundColor: cur === g ? TAG_COL[g] + '55' : C.card }]} onPress={() => onPick(g)}><Text style={s.navText}>{g}</Text></TouchableOpacity>)}
+          </View>
+          {!!cur && <TouchableOpacity onPress={() => onPick(null)}><Text style={{ color: '#FF6B6B', textAlign: 'center', padding: 14 }}>Etiketi kaldır</Text></TouchableOpacity>}
+          <TouchableOpacity onPress={onClose}><Text style={{ color: C.accent, textAlign: 'center', padding: 12 }}>Kapat</Text></TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 function ProfileEdit({ me, onAvatar, onCover, onClose }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -1370,7 +1388,7 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
   );
 }
 function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onDetail, editing, onEditClose }) {
-  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [openF, setOpenF] = useState(null);
+  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [openF, setOpenF] = useState(null), [tagFor, setTagFor] = useState(null);
   useBack(!!sel, () => setSel(null));
   useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
@@ -1427,9 +1445,15 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
           {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
           <View style={{ marginTop: 12 }}>
             {mTrips.map((t) => (
-              <TouchableOpacity key={t.id} style={s.item} onPress={() => setSel(t)}>
-                <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
-                <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s • durma {fmtDur(t.still || 0)}{t.tag ? ` • ${t.tag}` : ''}</Text>
+              <TouchableOpacity key={t.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }]} onPress={() => setSel(t)}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
+                  <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s</Text>
+                </View>
+                <TouchableOpacity onPress={() => setTagFor(t)} style={[s.fpill, { paddingVertical: 8, paddingHorizontal: 12, backgroundColor: t.tag ? TAG_COL[t.tag] + '33' : C.line }]}>
+                  {!t.tag && <Ionicons name="pricetag-outline" size={14} color={C.text} />}
+                  <Text style={[s.navText, { fontSize: 13 }, t.tag && { color: TAG_COL[t.tag], fontWeight: '700' }]}>{t.tag || 'Etiket'}</Text>
+                </TouchableOpacity>
               </TouchableOpacity>
             ))}
           </View>
@@ -1463,6 +1487,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
       </Grid>
             <LaunchSection runs={launches} />
       </>)}
+      {tagFor && <TagSheet title="Etiket" cur={tagFor.tag || null} onPick={(g) => { onUpdate(tagFor.id, { tag: g }); setTagFor(null); }} onClose={() => setTagFor(null)} />}
       {editing && <ProfileEdit me={me} onAvatar={onAvatar} onCover={onCover} onClose={onEditClose} />}
       </View>
     </ScrollView>
@@ -3991,14 +4016,14 @@ function Detail({ t, onBack, onDelete, onUpdate }) {
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
       <TouchableOpacity onPress={onBack}><Text style={{ color: C.accent, marginBottom: 12 }}>Geri</Text></TouchableOpacity>
       <Text style={s.h1}>{fmtDate(t.start)}</Text>
+      <View style={{ marginTop: -8, marginBottom: 12 }}><Chips opts={TRIP_TAGS.map((g) => [g, g])} val={t.tag || null} onPick={(g) => onUpdate(t.id, { tag: t.tag === g ? null : g })} /></View>
       {t.route?.length > 1 ? <ReplayBox t={t} /> : <Text style={[s.hint, { marginBottom: 12 }]}>Bu sürüşün rota kaydı, saklama süresi dolduğu için silindi.</Text>}
       {t.route?.length > 4 && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 0, marginBottom: 12 }]} onPress={snap} disabled={sn}><Text style={[s.btnText, { color: C.accent }]}>{sn ? 'Yola oturtuluyor...' : t.snapped ? 'Ham rotaya dön' : 'Rotayı yola oturt'}</Text></TouchableOpacity>}
       <SpeedDist route={t.route} />
       <TripStats t={t} />
       <View style={[s.card, { flexBasis: undefined, marginTop: 12 }]}>
-        <Text style={s.itemSub}>Etiket</Text>
-        <Chips opts={TRIP_TAGS.map((g) => [g, g])} val={t.tag || null} onPick={(g) => onUpdate(t.id, { tag: t.tag === g ? null : g })} />
-        <TextInput style={[s.input, { marginTop: 12, minHeight: 80, textAlignVertical: 'top' }]} value={note} onChangeText={setNote} onBlur={saveNote} placeholder="Not ekle" placeholderTextColor={C.dim} maxLength={300} multiline />
+        <Text style={s.itemSub}>Not</Text>
+        <TextInput style={[s.input, { marginTop: 8, minHeight: 80, textAlignVertical: 'top' }]} value={note} onChangeText={setNote} onBlur={saveNote} placeholder="Not ekle" placeholderTextColor={C.dim} maxLength={300} multiline />
       </View>
       <TouchableOpacity style={s.btn} onPress={() => setSharing(true)}><Text style={s.btnText}>Sürüşü paylaş</Text></TouchableOpacity>
       {t.route?.length > 1 && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={() => exportGpx(t)}><Text style={[s.btnText, { color: C.accent }]}>GPX olarak dışa aktar</Text></TouchableOpacity>}
@@ -4073,7 +4098,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [tagAsk, setTagAsk] = useState(null);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4264,7 +4289,7 @@ function AppInner({ ready }) {
     if (d.dist < 0.05) return AlertX.alert('Sürüş çok kısa', 'Kaydedilecek kadar mesafe alınmadı.');
     const t = finishTrip(d, trips, false);
     setTab('profile');
-    setShareTrip(t);
+    setTagAsk(t);
   };
 
   useEffect(() => { if (profile && trips.length && acct === 'in' && link !== 'wait') syncProfile(profile, trips); }, [profile, trips.length, acct, link]);
@@ -4586,6 +4611,7 @@ function AppInner({ ready }) {
         {screen === 'achv' && <AchvScreen badges={badges} got={got} trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
         {screen === 'care' && <CareScreen vehicle={profile.car} vid={activeV} driven={totals(vTrips).dist + (on ? live.dist : 0)} onClose={() => setScreen(null)} />}
+        {tagAsk && <TagSheet title="Bu sürüş neydi?" cur={null} onPick={(g) => { if (g) updateTrip(tagAsk.id, { tag: g }); setShareTrip(tagAsk); setTagAsk(null); }} onClose={() => { setShareTrip(tagAsk); setTagAsk(null); }} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
         {settingsOpen && <SettingsModal prefs={prefs} setPrefs={setPrefs} autoCheck={autoUpd} username={profile.username} email={sess.user && sess.user.email} onSignOut={doSignOut} onDeleteAccount={doDeleteAccount} onClose={() => { setSettingsOpen(false); setAutoUpd(false); }} />}
         {!!toast && <View style={s.toastW} pointerEvents="none"><View style={s.toast}><Text style={s.toastT}>{toast}</Text></View></View>}
