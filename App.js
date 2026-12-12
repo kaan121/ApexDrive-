@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect, Polygon } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect, Polygon, SvgXml } from 'react-native-svg';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import * as IntentLauncher from 'expo-intent-launcher';
@@ -440,6 +440,16 @@ const hexHsl = (hex) => {
   return { h, s, l };
 };
 const mixHex = (a, b, t) => { const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), ch = (sh) => Math.round(((A >> sh) & 255) * (1 - t) + ((B >> sh) & 255) * t); return `#${[16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('')}`; };
+const ME_ICONS = [['dot', 'Nokta'], ['arrow', 'Ok'], ['pin', 'İğne'], ['veh', 'Araç'], ['veh3d', 'Araç 3D']];
+const meSvg = (k, c, vt) => {
+  const o = (b) => `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">${b}</svg>`, moto = vt === 'moto';
+  const grad = `<defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset=".35" stop-color="${c}"/><stop offset=".7" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient></defs>`;
+  if (k === 'arrow') return o(`<path d="M20 3L33 35L20 28L7 35Z" fill="${c}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>`);
+  if (k === 'pin') return o(`<path d="M20 2C12 2 7 8 7 15C7 25 20 38 20 38C20 38 33 25 33 15C33 8 28 2 20 2Z" fill="${c}" stroke="#fff" stroke-width="2.5"/><circle cx="20" cy="15" r="5" fill="#fff"/>`);
+  if (k === 'veh') return o(moto ? `<rect x="18" y="3" width="4" height="8" rx="2" fill="#222"/><rect x="18" y="29" width="4" height="8" rx="2" fill="#222"/><rect x="17" y="9" width="6" height="24" rx="3" fill="${c}" stroke="#fff" stroke-width="2"/><rect x="9" y="10" width="22" height="3" rx="1.5" fill="#fff"/><circle cx="20" cy="20" r="3.5" fill="#0B1F2E"/>` : `<rect x="11" y="3" width="18" height="34" rx="8" fill="${c}" stroke="#fff" stroke-width="2"/><rect x="13.5" y="10" width="13" height="7" rx="2" fill="#0B1F2E" opacity=".85"/><rect x="13.5" y="24" width="13" height="5" rx="2" fill="#0B1F2E" opacity=".85"/>`);
+  if (k === 'veh3d') return o(moto ? `${grad}<ellipse cx="22" cy="22" rx="9" ry="18" fill="#000" opacity=".25"/><rect x="18" y="2" width="4" height="9" rx="2" fill="#111"/><rect x="18" y="29" width="4" height="9" rx="2" fill="#111"/><rect x="16.5" y="8" width="7" height="26" rx="3.5" fill="url(#a)" stroke="#fff" stroke-width="1.5"/><rect x="8" y="10" width="24" height="3.5" rx="1.75" fill="#ddd" stroke="#555" stroke-width=".8"/><ellipse cx="20" cy="19" rx="3" ry="4" fill="#0B1F2E" opacity=".85"/>` : `${grad}<ellipse cx="21" cy="22" rx="14" ry="18" fill="#000" opacity=".25"/><rect x="8" y="8" width="4" height="9" rx="2" fill="#111"/><rect x="28" y="8" width="4" height="9" rx="2" fill="#111"/><rect x="8" y="25" width="4" height="9" rx="2" fill="#111"/><rect x="28" y="25" width="4" height="9" rx="2" fill="#111"/><rect x="11" y="3" width="18" height="34" rx="8" fill="url(#a)" stroke="#fff" stroke-width="1.5"/><path d="M14 10h12l-1.5 7h-9z" fill="#0B1F2E" opacity=".85"/><rect x="14.5" y="24" width="11" height="5" rx="2" fill="#0B1F2E" opacity=".85"/>`);
+  return o(`<circle cx="20" cy="20" r="9" fill="${c}" stroke="#fff" stroke-width="3.5"/>`);
+};
 const ACCENTS = [null, '#4FA3FF', '#9B7BFF', '#FF6FB1', '#FF9F43', '#FFD60A', '#34C759', '#FF5A5F'];
 function ColorBar({ value, colors, onChange, onEnd }) {
   const [W, setW] = useState(1), w = useRef(1), P = useRef({});
@@ -460,7 +470,7 @@ function ColorBar({ value, colors, onChange, onEnd }) {
     </View>
   );
 }
-function CustomizeScreen({ prefs, setPrefs, light, onClose }) {
+function CustomizeScreen({ prefs, setPrefs, light, vt, onClose }) {
   const [hl, setHl] = useState(() => hexHsl(prefs.accent || C.accent)), hr = useRef(hl), pr = useRef(prefs);
   hr.current = hl; pr.current = { prefs, setPrefs };
   const commit = () => pr.current.setPrefs({ ...pr.current.prefs, accent: hslHex(hr.current.h, hr.current.s, hr.current.l) });
@@ -482,6 +492,14 @@ function CustomizeScreen({ prefs, setPrefs, light, onClose }) {
           <ColorBar value={hl.h / 360} colors={Array.from({ length: 24 }, (_, i) => hslHex((i * 360) / 24, hl.s, hl.l))} onChange={(v) => setHl((p) => ({ ...p, h: v * 360 }))} onEnd={commit} />
           <Text style={[s.itemSub, { marginTop: 18 }]}>Parlaklık</Text>
           <ColorBar value={(hl.l - 0.3) / 0.5} colors={Array.from({ length: 16 }, (_, i) => hslHex(hl.h, hl.s, 0.3 + (0.5 * i) / 15))} onChange={(v) => setHl((p) => ({ ...p, l: 0.3 + 0.5 * v }))} onEnd={commit} />
+          <Text style={s.sec}>Haritada konum simgesi</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            {ME_ICONS.map(([k, l]) => (
+              <TouchableOpacity key={k} onPress={() => setPrefs({ ...prefs, meIcon: k })} style={[s.card, { flexBasis: '30%', flexGrow: 0, alignItems: 'center', paddingVertical: 14, borderWidth: 2, borderColor: (prefs.meIcon || 'dot') === k ? C.accent : 'transparent' }]}>
+                <SvgXml xml={meSvg(k, C.accent, vt)} width={44} height={44} /><Text style={[s.itemSub, { marginTop: 6 }]}>{l}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -1502,7 +1520,7 @@ const leafletHtml = (interactive) => `<!DOCTYPE html><html><head><meta name="vie
 var map=L.map('m',{zoomControl:false,dragging:${interactive},touchZoom:${interactive},doubleClickZoom:${interactive},scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([39,35],5);
 var E='https://services.arcgisonline.com/ArcGIS/rest/services/';
 var dk=L.layerGroup([L.tileLayer(E+'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:19,attribution:'Esri'}),L.tileLayer(E+'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:19})]).addTo(map);
-var st=L.layerGroup([L.tileLayer(E+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:19,attribution:'Esri'}),L.tileLayer(E+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:19})]);
+var st=L.layerGroup([L.tileLayer(E+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:17,maxZoom:19,attribution:'Esri'}),L.tileLayer(E+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:17,maxZoom:19})]);
 window.setSat=function(on){if(on){map.removeLayer(dk);st.addTo(map);}else{map.removeLayer(st);dk.addTo(map);}};
 var grp=L.layerGroup().addTo(map),cg=L.layerGroup().addTo(map),gg=L.layerGroup().addTo(map),pts=[],me=null,S=500,R=6378137,ks=[],gridOn=false;
 function col(v){return v==null?'#6EC7C7':v<50?'#4FD1C5':v<90?'#34C759':v<120?'#FF9500':'#FF453A';}
@@ -1535,10 +1553,17 @@ var ic=L.divIcon({className:'',html:'<div style="width:42px;height:42px;border-r
 L.marker([p.lat,p.lon],{icon:ic}).on('click',function(){post({t:'person',u:p.u});}).addTo(pg);});};
 window.fit=function(){if(pts.length>1)map.fitBounds(L.latLngBounds(pts.map(function(q){return [q[0],q[1]];})),{padding:[30,30],animate:false});};
 var pk=null;window.setPark=function(a){if(pk){map.removeLayer(pk);pk=null;}if(!a)return;pk=L.marker([a[0],a[1]],{icon:L.divIcon({className:'',html:'<div style="width:38px;height:38px;border-radius:19px;background:#0A84FF;border:3px solid #fff;color:#fff;font:700 18px sans-serif;display:flex;align-items:center;justify-content:center">P</div>',iconSize:[38,38]})}).addTo(map);};
-window.setMe=function(la,lo,go){var ll=[la,lo];if(!me)me=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#6EC7C7',fillOpacity:1}).addTo(map);else me.setLatLng(ll);if(go)map.setView(ll,Math.max(map.getZoom(),15),{animate:true});};
+var meK='dot',meS='',meH=0,meL=null;
+window.setMeIcon=function(k,svg){meK=k;meS=svg||'';if(me){map.removeLayer(me);me=null;}if(meL)window.setMe(meL[0],meL[1],false,-1);};
+window.setMe=function(la,lo,go,h){var ll=[la,lo];meL=ll;if(h>=0)meH=h;
+if(meK==='dot'){if(!me)me=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#6EC7C7',fillOpacity:1}).addTo(map);else me.setLatLng(ll);}
+else{var rot=meK==='pin'?0:meH,html='<div style="width:44px;height:44px;transform:rotate('+rot+'deg)">'+meS+'</div>';
+if(!me)me=L.marker(ll,{icon:L.divIcon({className:'',html:html,iconSize:[44,44],iconAnchor:meK==='pin'?[22,42]:[22,22]}),zIndexOffset:1000}).addTo(map);
+else{me.setLatLng(ll);var e=me.getElement();if(e&&e.firstChild)e.firstChild.style.transform='rotate('+rot+'deg)';}}
+if(go)map.setView(ll,Math.max(map.getZoom(),15),{animate:true});};
 </script></body></html>`;
 
-function LeafletMap({ active, route, cells, grid, sat, people, park, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
+function LeafletMap({ active, route, cells, grid, sat, people, park, meIcon, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
   const ref = useRef(null);
   const [ready, setReady] = useState(false), [wk, setWk] = useState(0);
   const html = useRef(leafletHtml(interactive)).current;
@@ -1554,7 +1579,8 @@ function LeafletMap({ active, route, cells, grid, sat, people, park, cmd, onTick
   useEffect(() => { if (ready) run(`setPeople(${JSON.stringify(people || [])})`); }, [ready, people]);
   useEffect(() => { if (ready && cmd) run(cmd.js); }, [cmd]);
   useEffect(() => { if (ready) run(`setPark(${JSON.stringify(park ? [park.latitude, park.longitude] : null)})`); }, [ready, park && park.latitude, park && park.longitude]);
-  useEffect(() => { if (ready && me) run(`setMe(${me.latitude},${me.longitude},${!!follow})`); }, [ready, me, follow]);
+  useEffect(() => { if (ready && meIcon) run(`setMeIcon(${JSON.stringify(meIcon.k)},${JSON.stringify(meIcon.svg)})`); }, [ready, meIcon && meIcon.k, meIcon && meIcon.svg]);
+  useEffect(() => { if (ready && me) run(`setMe(${me.latitude},${me.longitude},${!!follow},${me.heading == null || !(me.heading >= 0) ? -1 : me.heading})`); }, [ready, me, follow]);
   return (
     <WebView
       key={wk}
@@ -1700,13 +1726,16 @@ const inScope = (p, my, scope, me) => {
   if (!p.loc || !p.loc.c || !my || !my.c) return d <= 25;
   return scope === 'ilce' ? (!!p.loc.d && p.loc.d === my.d) || d <= 3 : p.loc.c === my.c || d <= 25;
 };
-function MapTabInner({ active, route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan, park, onParkOff }) {
+function MapTabInner({ active, route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan, park, onParkOff, onParkSet }) {
   const [me, setMe] = useState(null), [cmd, setCmd] = useState(null);
   const goMe = () => (me ? setCmd({ js: `map.setView([${me.latitude},${me.longitude}],17,{animate:true})`, k: Math.random() }) : AlertX.alert('Konum bulunamadı', 'Konum izni verip biraz bekle.'));
+  const setHere = () => (me ? onParkSet(me) : AlertX.alert('Konum bulunamadı', 'Konum izni verip biraz bekle.'));
   const openPark = () => {
+    if (!park) return AlertX.alert('Park yeri yok', 'Aracı şu an bulunduğun konuma park ettiysen işaretleyebilirsin.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Burayı işaretle', onPress: setHere }]);
     const d = me ? Math.round(hav(me, park) * 1000) : null;
     AlertX.alert('Aracın burada', `${park.when}${d != null ? ` · sana ${d >= 1000 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} uzakta` : ''}`, [
       { text: 'Kaldır', style: 'destructive', onPress: onParkOff },
+      { text: 'Buraya taşı', onPress: setHere },
       { text: 'Haritada göster', onPress: () => setCmd({ js: `map.setView([${park.latitude},${park.longitude}],17)`, k: Math.random() }) },
       { text: 'Kapat', style: 'cancel' },
       { text: 'Yol tarifi', onPress: () => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${park.latitude},${park.longitude}&travelmode=walking`).catch(() => {}) },
@@ -1766,7 +1795,7 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
     const startW = () => {
       if (sub || !alive) return;
       sub = {}; // başlatılıyor
-      Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 10 }, (l) => setMe({ latitude: l.coords.latitude, longitude: l.coords.longitude }))
+      Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 10 }, (l) => setMe({ latitude: l.coords.latitude, longitude: l.coords.longitude, heading: l.coords.heading }))
         .then((x) => { if (alive && sub) sub = x; else x.remove(); }).catch(() => { sub = null; });
     };
     const as = AppState.addEventListener('change', (x) => { if (x === 'active') startW(); else stopW(); });
@@ -1777,7 +1806,7 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
   useEffect(() => { if (active) setSeen(false); }, [active]); // sekmeye her dönüşte ilk konumda bölge kontrolü ve haritayı konuma getirme eskisi gibi çalışsın
   return (
     <View style={s.map}>
-      <LeafletMap style={s.map} active={active} park={mode === 'cells' ? park : null} cmd={cmd} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
+      <LeafletMap style={s.map} active={active} meIcon={{ k: prefs.meIcon || 'dot', svg: meSvg(prefs.meIcon || 'dot', C.accent, profile && profile.car && profile.car.vtype) }} park={mode === 'cells' ? park : null} cmd={cmd} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
       {mode === 'photos' && <PhotosView regions={regions} cur={region} openAdd={openAdd} addHere={addHere} delMedia={delMedia} />}
       <View style={s.seg}>
         {[['cells', 'Bölgelerim'], ['photos', 'Fotoğraflarım'], ['stories', 'Hikayeler']].map(([k, l]) => (
@@ -1808,7 +1837,7 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
       {person && <PersonSheet u={person} me={profile} onClose={() => setPerson(null)} />}
       {myst && <MyStories me={profile} onClose={() => setMyst(false)} onAdd={() => { setMyst(false); setComposer(true); }} />}
       {composer && <StoryComposer me={profile} pos={me} onClose={() => setComposer(false)} />}
-      {park && mode === 'cells' && <TouchableOpacity style={s.parkBtn} onPress={openPark}><Ionicons name="car" size={22} color="#0A84FF" /></TouchableOpacity>}
+      {mode === 'cells' && <TouchableOpacity style={s.parkBtn} onPress={openPark}><Ionicons name="car" size={22} color={park ? '#0A84FF' : C.dim} /></TouchableOpacity>}
       {mode !== 'photos' && <TouchableOpacity style={s.locBtn} onPress={goMe}><Ionicons name="locate" size={22} color={C.text} /></TouchableOpacity>}
       {mode !== 'photos' && <TouchableOpacity style={s.satBtn} onPress={() => setSat(!sat)}><Ionicons name={sat ? 'map' : 'earth'} size={22} color={C.text} /></TouchableOpacity>}
       {region && mode !== 'photos' && mode !== 'stories' && (
@@ -2164,8 +2193,6 @@ function VehicleTab({ me, docs, setDocs, rem, setRem, garage = { vehicles: [], v
         </View>
       )}
       <Text style={[s.itemSub, { marginBottom: 14, color: C.text }]}>Bu araçla: {stats.km.toFixed(1)} km · {stats.n} sürüş</Text>
-      {garage.vehicles.length > 1 && <Text style={[s.hint, { textAlign: 'left', marginTop: 0, marginBottom: 12 }]}>Silmek için araca uzun bas. Km, dönüşler ve belgeler seçili araca göre gösterilir.</Text>}
-      <Text style={[s.itemSub, { marginBottom: 12 }]}>Başlangıç tarihini ve süreyi gir, bitiş tarihi kendiliğinden hesaplanır.</Text>
       {DOCS.map(([k, label, icon]) => {
         const d = parseDate(docs[k]), left = d ? daysLeft(d) : null;
         const col = left == null ? C.dim : left <= 7 ? '#FF453A' : left <= 30 ? C.warn : '#34C759';
@@ -2184,14 +2211,12 @@ function VehicleTab({ me, docs, setDocs, rem, setRem, garage = { vehicles: [], v
       })}
       <Text style={s.sec}>Hatırlatma</Text>
       <View style={[s.card, { flexBasis: undefined }]}>
-        <Text style={s.itemSub}>Bu ayarlar üç belge için de geçerli.</Text>
         <Text style={[s.cLabel, { marginTop: 12 }]}>Ne zaman başlasın?</Text>
         <Chips opts={[['60 gün önce', 60], ['30 gün önce', 30], ['15 gün önce', 15], ['7 gün önce', 7], ['3 gün önce', 3]]} val={rem.start} onPick={(v) => setRem({ ...rem, start: v })} />
         <Text style={[s.cLabel, { marginTop: 14 }]}>Ne sıklıkla?</Text>
         <Chips opts={[['Her gün', 1], ['3 günde bir', 3], ['Haftada bir', 7], ['Sadece bir kez', 999]]} val={rem.freq} onPick={(v) => setRem({ ...rem, freq: v })} />
         <Text style={[s.cLabel, { marginTop: 14 }]}>Saat kaçta?</Text>
         <Chips opts={[8, 9, 12, 18, 20].map((h) => [`${String(h).padStart(2, '0')}:00`, h])} val={rem.hour} onPick={(v) => setRem({ ...rem, hour: v })} />
-        <Text style={[s.itemSub, { marginTop: 14 }]}>Bitiş gününde ayrıca bir hatırlatma gelir.</Text>
       </View>
       <TouchableOpacity style={[s.btn, { backgroundColor: C.card }]} onPress={test}><Text style={[s.btnText, { color: C.accent }]}>Test bildirimi gönder</Text></TouchableOpacity>
       {addOpen && <AddVehicle onAdd={(v) => { setAddOpen(false); onAdd && onAdd(v); }} onClose={() => setAddOpen(false)} />}
@@ -4098,7 +4123,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [tagAsk, setTagAsk] = useState(null);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4464,6 +4489,7 @@ function AppInner({ ready }) {
     return () => sub.remove();
   }, []);
   useEffect(() => { const sub = AppState.addEventListener('change', (x) => { if (x === 'active') { notifyUpdate(); if (driving) reflectDrive(); pollAuto(); importAuto(); } else persistDrive(true); }); return () => sub.remove(); }, []);
+  useEffect(() => { AsyncStorage.getItem('@apexdrive_parkman').then((v) => v && setParkMan(JSON.parse(v))).catch(() => {}); }, []);
   useEffect(() => { AsyncStorage.getItem('@apexdrive_parkoff').then((v) => v && setParkOff(v)).catch(() => {}); }, []);
   useEffect(() => { AsyncStorage.getItem(LKEY).then((v) => v && setLaunches(JSON.parse(v))).catch(() => {}); }, []);
   const saveLaunch = (r) => setLaunches((p) => { const n = [r, ...p].slice(0, 200); AsyncStorage.setItem(LKEY, JSON.stringify(n)).catch(() => {}); return n; });
@@ -4544,7 +4570,8 @@ function AppInner({ ready }) {
   };
   const covered = tab === 'profile' && !!profile.cover && !detailOpen;
   const lastT = vTrips.reduce((a, t) => (!a || t.start > a.start ? t : a), null), pEnd = lastT && lastT.route && lastT.route.length ? lastT.route[lastT.route.length - 1] : null;
-  const park = pEnd && !on && parkOff !== lastT.id ? { latitude: pEnd.latitude, longitude: pEnd.longitude, id: lastT.id, when: fmtDate(lastT.start + lastT.duration * 1000) } : null;
+  const autoPark = pEnd && !on && parkOff !== lastT.id ? { latitude: pEnd.latitude, longitude: pEnd.longitude, id: lastT.id, t: lastT.start + lastT.duration * 1000 } : null;
+  const p0 = !on && parkMan && (!autoPark || parkMan.t > autoPark.t) ? { ...parkMan, id: 'man', manual: true } : autoPark, park = p0 ? { ...p0, when: fmtDate(p0.t) } : null;
   const TABS = [['drive', 'speedometer', 'Sürüş'], ['map', 'map', 'Harita'], ['board', 'trophy', 'Sıralama'], ['vehicle', 'car-sport', 'Araç'], ['profile', 'person', 'Profil']];
   return (
     <SafeAreaProvider>
@@ -4563,7 +4590,7 @@ function AppInner({ ready }) {
         </View>
         <View style={{ flex: 1 }}>
           {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} auto={prefs.auto} onAuto={toggleAuto} />}
-          {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} park={park} onParkOff={() => { setParkOff(park.id); AsyncStorage.setItem('@apexdrive_parkoff', park.id).catch(() => {}); }} /></View>}
+          {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} park={park} onParkOff={() => { if (park.manual) { setParkMan(null); AsyncStorage.removeItem('@apexdrive_parkman').catch(() => {}); } else { setParkOff(park.id); AsyncStorage.setItem('@apexdrive_parkoff', park.id).catch(() => {}); } }} onParkSet={(p) => { const v = { latitude: p.latitude, longitude: p.longitude, t: Date.now() }; setParkMan(v); AsyncStorage.setItem('@apexdrive_parkman', JSON.stringify(v)).catch(() => {}); }} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
           {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onDetail={setDetailOpen} editing={profEdit} onEditClose={() => setProfEdit(false)} />}
@@ -4606,7 +4633,7 @@ function AppInner({ ready }) {
         {screen === 'friends' && <FriendsScreen me={profile} onClose={() => setScreen(null)} onChanged={loadSocial} />}
         {screen === 'clubs' && <ClubsScreen me={profile} openId={pushClub} onClose={() => { setScreen(null); setPushClub(null); }} />}
         {screen === 'launch' && <LaunchScreen vehicle={profile.car} runs={launches.filter((r) => (r.veh || 'v0') === activeV)} onSave={(r) => saveLaunch({ ...r, veh: activeV })} onClose={() => setScreen(null)} />}
-        {screen === 'custom' && <CustomizeScreen prefs={prefs} setPrefs={setPrefs} light={eff === 'light'} onClose={() => setScreen(null)} />}
+        {screen === 'custom' && <CustomizeScreen prefs={prefs} setPrefs={setPrefs} light={eff === 'light'} vt={profile.car && profile.car.vtype === 'moto' ? 'moto' : 'car'} onClose={() => setScreen(null)} />}
         {screen === 'explore' && <ExploreScreen regions={regions} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
