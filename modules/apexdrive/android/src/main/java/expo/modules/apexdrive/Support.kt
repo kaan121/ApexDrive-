@@ -99,7 +99,7 @@ class TransitionReceiver : BroadcastReceiver() {
   }
 }
 
-// Servis durunca aracın durduğu yere 150 m'lik bir alan kurulur. Oradan çıkılınca servis hareket beklemeye geçer:
+// Servis durunca aracın durduğu yere 200 m'lik bir alan kurulur. Oradan çıkılınca servis hareket beklemeye geçer:
 // "araçta" olayı geç (60 sn'ye kadar) gelse bile ilk metreler kaçmasın diye.
 object Geo {
   private fun pending(c: Context): PendingIntent =
@@ -109,7 +109,7 @@ object Geo {
     try {
       val g = Geofence.Builder()
         .setRequestId("park")
-        .setCircularRegion(lat, lon, 150f)
+        .setCircularRegion(lat, lon, 200f)
         .setExpirationDuration(Geofence.NEVER_EXPIRE)
         .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_EXIT)
         .build()

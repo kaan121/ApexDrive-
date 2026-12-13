@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -22,11 +23,13 @@ import com.google.android.gms.location.Priority
 import java.io.File
 import java.io.FileWriter
 
-// Araca binince başlar, noktaları "zaman,enlem,boylam,hız,doğruluk,yön" satırları olarak dosyaya yazar.
-// 5 dk hareketsiz kalınca kaydı bitirir ama servisi kapatmaz: düşük güçle hareket bekler, hareket başlayınca yeni kayıt açar.
-// (Google "araçta" durumundan çıkmadıysa yeni "girdi" olayı göndermez, o yüzden servis bu sürede açık kalmalı.)
-// Araçtan inince ("çıktı" olayı) ya da 30 dk hareket olmazsa servis tamamen durur; dosyayı uygulama açılınca okur.
-// Kullanıcı uygulamadan bitirirse de servis kapanmaz, hareket beklemeye geçer (Google hâlâ "araçta" diyorsa yeni "girdi" olayı gelmez).
+// Üç hali var:
+//  - Kayıt: GPS saniyede bir, noktalar "zaman,enlem,boylam,hız,doğruluk,yön" satırları olarak dosyaya yazılır.
+//  - Hareket bekleme: düşük güçle (10 sn) konum izlenir, dosyaya yazılmaz. Hareket şüphesi olursa GPS ile en çok 45 sn doğrulanır;
+//    gerçek hareket yoksa (GPS kayması) boşa çıkar, art arda boşa çıkarsa bekleme süresi uzar, 5. kez olursa servis 1 saat susar.
+//  - Kapalı.
+// "Araçta" olayıyla başlayan kayıt 2 dk içinde hareket görmezse iptal edilir ve silinir. Kayıt/bekleme süreleri sayaçla da denetlenir,
+// konum hiç gelmese bile GPS açık kalmaz.
 class DriveService : Service() {
   private var client: FusedLocationProviderClient? = null
   private var out: FileWriter? = null
@@ -39,6 +42,34 @@ class DriveService : Service() {
   private var waitLimit = WAIT_MS
   private var lastLoc: Location? = null
   private val buf = ArrayDeque<Location>() // hareket beklerken son 2 dk konum: kayıt başlayınca başa eklenir
+  private var verifying = false
+  private var verifyStart = 0L
+  private var goodRun = 0
+  private var firstGood: Location? = null
+  private var recStart = 0L
+  private var recFresh = false
+  private var recName = ""
+  private var moved = false
+  private var firstFix: Location? = null
+  private val handler = Handler(Looper.getMainLooper())
+  private val tick = object : Runnable {
+    override fun run() {
+      if (client == null) return
+      val now = System.currentTimeMillis()
+      if (waiting) {
+        if (verifying) {
+          if (now - verifyStart > VERIFY_MS) failVerify(now)
+        } else if (now - waitSince > waitLimit) {
+          Diag.add(this@DriveService, "hareket yok, servis durdu") // TEŞHİS
+          stopSelf()
+          return
+        }
+      } else {
+        checkRecording(now)
+      }
+      if (client != null) handler.postDelayed(this, TICK_MS)
+    }
+  }
 
   private fun line(l: Location): String {
     val speed = if (l.hasSpeed()) l.speed else -1f
@@ -55,17 +86,18 @@ class DriveService : Service() {
           lastLoc = l
           buf.addLast(l)
           while (buf.isNotEmpty() && l.time - buf.first().time > BUF_MS) buf.removeFirst()
+          if (verifying) {
+            if (checkVerify(l)) { beginRecording(true); return }
+            continue
+          }
           val a = anchor
           if (a == null) { anchor = l; continue }
-          // GPS sapmasını hareket sanmamak için mesafe, iki konumun belirsizliğinden büyük olmalı
-          if ((l.hasSpeed() && l.speed > 2.5f) || l.distanceTo(a) > Math.max(120f, a.accuracy + l.accuracy)) {
-            beginRecording()
-            return
+          if (now < Store.prefs(this@DriveService).getLong("susp", 0L)) continue // art arda GPS kayması: bir süre şüphelenme
+          // GPS sapmasını hareket sanmamak için eşik yüksek; şüphe olursa GPS ile doğrulanır
+          if ((l.hasSpeed() && l.speed > 3f && l.accuracy <= 40f) || l.distanceTo(a) > Math.max(150f, a.accuracy + l.accuracy + 80f)) {
+            startVerify()
+            break
           }
-        }
-        if (now - waitSince > waitLimit) {
-          Diag.add(this@DriveService, "hareket yok, servis durdu") // TEŞHİS
-          stopSelf()
         }
         return
       }
@@ -78,13 +110,22 @@ class DriveService : Service() {
         pts++
         if (pts == 1) Diag.add(this@DriveService, "ilk nokta alindi") // TEŞHİS
         if (speed > 1.5f) lastMove = now
+        if (l.accuracy <= 30f) {
+          if (speed >= 2.5f) moved = true
+          val f = firstFix
+          if (f == null) firstFix = l else if (l.distanceTo(f) > 150f) moved = true
+        }
       }
       w.flush()
-      if (now - lastMove > IDLE_MS) startWaiting("5 dk hareketsiz, kayit bitti, hareket bekleniyor: " + pts + " nokta, " + bad + " zayif konum atildi", WAIT_MS) // TEŞHİS
+      checkRecording(now)
     }
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent == null) { // sistem servisi yeniden başlattı: süren kayıt yoksa gereksiz açık kalma
+      goForeground()
+      if (Store.activeName(this).isEmpty()) { stopSelf(); return START_NOT_STICKY }
+    }
     if (intent?.action == ACTION_FINISH) { // kullanıcı uygulamadan bitirdi: kayıt biter ama servis hareket beklemeye geçer
       if (client == null) { stopSelf(); return START_NOT_STICKY }
       if (!waiting) startWaiting("kayit bitti, hareket bekleniyor", WAIT_MS) // TEŞHİS
@@ -101,27 +142,86 @@ class DriveService : Service() {
     goForeground()
     if (client == null) {
       client = LocationServices.getFusedLocationProviderClient(this)
-      beginRecording()
+      beginRecording(false)
     } else if (waiting) {
-      beginRecording() // "araçta" olayı geldi: bekleme biter, kayıt başlar
+      beginRecording(false) // "araçta" olayı geldi: bekleme biter, kayıt başlar
     }
     return START_STICKY
   }
 
-  // Yeni kayıt başlatır (süren yakın tarihli kayıt varsa ona devam eder)
-  private fun beginRecording() {
+  // GPS ile hareketi doğrular: 3 iyi konumda art arda 9 km/s üstü hız ya da iyi konumlarla 120 m yer değiştirme
+  private fun checkVerify(l: Location): Boolean {
+    if (l.accuracy > 30f) return false
+    val fg = firstGood
+    if (fg == null) firstGood = l
+    if (l.hasSpeed() && l.speed >= 2.5f) goodRun++ else goodRun = 0
+    return goodRun >= 3 || (fg != null && l.hasSpeed() && l.speed >= 1.5f && l.distanceTo(fg) > 120f)
+  }
+
+  private fun startVerify() {
+    verifying = true
+    verifyStart = System.currentTimeMillis()
+    goodRun = 0
+    firstGood = null
+    Diag.add(this, "hareket suphesi, GPS ile dogrulaniyor") // TEŞHİS
+    requestUpdates(true)
+  }
+
+  // Doğrulanamadı (GPS kayması): düşük güce dön, art arda olursa bekleme süresini uzat
+  private fun failVerify(now: Long) {
+    verifying = false
+    val p = Store.prefs(this)
+    var fc = if (now - p.getLong("lf", 0L) > 2700000L) 0 else p.getInt("fc", 0)
+    fc++
+    val back = Math.min(1200000L, 120000L shl Math.min(fc - 1, 4))
+    p.edit().putInt("fc", fc).putLong("lf", now).putLong("susp", now + (if (fc >= MAX_FALSE) 3600000L else back)).apply()
+    anchor = lastLoc // yeni referans: kayma birikip yeniden tetiklemesin
+    buf.clear()
+    Diag.add(this, "GPS kaymasi, hareket yok (" + fc + ". kez), " + (if (fc >= MAX_FALSE) "1 saat susuluyor" else (back / 60000).toString() + " dk bekleniyor")) // TEŞHİS
+    requestUpdates(false)
+    if (fc >= MAX_FALSE) stopSelf()
+  }
+
+  private fun checkRecording(now: Long) {
+    if (out == null) return
+    if (recFresh && !moved && now - recStart > EARLY_MS) { abortRecording(now); return }
+    if (now - lastMove > IDLE_MS) startWaiting("5 dk hareketsiz, kayit bitti, hareket bekleniyor: " + pts + " nokta, " + bad + " zayif konum atildi", WAIT_MS) // TEŞHİS
+  }
+
+  // "Araçta" olayı geldi ama 2 dk içinde hareket yok: kaydı sil, düşük güce dön
+  private fun abortRecording(now: Long) {
+    try { out?.close() } catch (e: Exception) {}
+    out = null
+    Store.prefs(this).edit().putBoolean("rec", false).apply()
+    try { File(Store.dir(this), recName).delete() } catch (e: Exception) {}
+    val p = Store.prefs(this)
+    val ac = (if (now - p.getLong("la", 0L) > 1800000L) 0 else p.getInt("ac", 0)) + 1
+    p.edit().putInt("ac", ac).putLong("la", now).apply()
+    startWaiting("2 dk hareket yok, kayit iptal edildi (" + ac + ". kez)", WAIT_MS) // TEŞHİS
+    if (ac >= 3) { Diag.add(this, "ardarda bos kayit, servis durdu") /* TEŞHİS */; stopSelf() }
+  }
+
+  // Yeni kayıt başlatır (süren yakın tarihli kayıt varsa ona devam eder). confirmed: hareket GPS ile doğrulandı
+  private fun beginRecording(confirmed: Boolean) {
     val p = Store.prefs(this)
     var name = Store.activeName(this)
     val fresh = name.isEmpty()
     if (fresh) name = "trip_${System.currentTimeMillis()}_${p.getString("veh", "v0")}.jsonl"
     p.edit().putString("cur", name).putBoolean("rec", true).apply()
+    if (confirmed) p.edit().putInt("fc", 0).apply()
     try { out?.close() } catch (e: Exception) {}
     out = FileWriter(File(Store.dir(this), name), true)
     waiting = false
+    verifying = false
     anchor = null
     pts = 0
     bad = 0
-    lastMove = System.currentTimeMillis()
+    recStart = System.currentTimeMillis()
+    recFresh = fresh
+    recName = name
+    moved = confirmed || !fresh
+    firstFix = null
+    lastMove = recStart
     var added = 0
     if (fresh) {
       for (l in buf) { if (l.accuracy <= 50f) { out?.write(line(l)); pts++; added++ } }
@@ -129,7 +229,7 @@ class DriveService : Service() {
     }
     buf.clear()
     Geo.clear(this)
-    Diag.add(this, "kayit basladi" + (if (added > 0) ", " + added + " nokta tampondan eklendi" else "")) // TEŞHİS
+    Diag.add(this, "kayit basladi" + (if (confirmed) " (GPS dogruladi)" else "") + (if (added > 0) ", " + added + " nokta tampondan eklendi" else "")) // TEŞHİS
     goForeground()
     requestUpdates(true)
   }
@@ -141,6 +241,7 @@ class DriveService : Service() {
     Store.prefs(this).edit().putBoolean("rec", false).apply()
     Diag.add(this, msg) // TEŞHİS
     waiting = true
+    verifying = false
     anchor = null
     buf.clear()
     waitLimit = limit
@@ -153,10 +254,12 @@ class DriveService : Service() {
     val req = if (high) {
       LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L).setMinUpdateIntervalMillis(1000L).build()
     } else {
-      LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 5000L).setMinUpdateIntervalMillis(3000L).build()
+      LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 10000L).setMinUpdateIntervalMillis(5000L).build()
     }
     try {
       client?.requestLocationUpdates(req, callback, Looper.getMainLooper())
+      handler.removeCallbacks(tick)
+      handler.postDelayed(tick, TICK_MS)
     } catch (e: SecurityException) {
       Diag.add(this, "konum izni yok, servis durdu") // TEŞHİS
       stopSelf()
@@ -180,6 +283,7 @@ class DriveService : Service() {
 
   override fun onDestroy() {
     Diag.add(this, "servis durdu: " + pts + " nokta, " + bad + " zayif konum atildi") // TEŞHİS
+    handler.removeCallbacks(tick)
     client?.removeLocationUpdates(callback)
     client = null
     try { out?.close() } catch (e: Exception) {}
@@ -201,6 +305,10 @@ class DriveService : Service() {
     private const val WAIT_MS = 1800000L
     private const val GEO_WAIT_MS = 600000L
     private const val BUF_MS = 120000L
+    private const val VERIFY_MS = 45000L
+    private const val EARLY_MS = 120000L
+    private const val TICK_MS = 15000L
+    private const val MAX_FALSE = 5
     fun start(c: Context) { ContextCompat.startForegroundService(c, Intent(c, DriveService::class.java)) }
     fun stop(c: Context) { c.stopService(Intent(c, DriveService::class.java)) }
     fun wait(c: Context) { ContextCompat.startForegroundService(c, Intent(c, DriveService::class.java).setAction(ACTION_WAIT)) }
