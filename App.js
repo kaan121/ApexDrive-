@@ -1361,6 +1361,7 @@ function LaunchSection({ runs }) {
   );
 }
 const TRIP_TAGS = ['İş', 'Tatil', 'Pist', 'Günlük', 'Gezi'];
+const canMove = (t) => Date.now() - (t.start + (t.duration || 0) * 1000) <= 3 * 864e5; // sürüşten sonra 3 gün içinde başka araca aktarılabilir
 const TAG_COL = { İş: '#5B5BE0', Tatil: '#FF9500', Pist: '#FF453A', Günlük: '#34C759', Gezi: '#BF5AF2' };
 function TagSheet({ title, cur, onPick, onClose }) {
   return (
@@ -1405,8 +1406,8 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
     </Modal>
   );
 }
-function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onDetail, editing, onEditClose }) {
-  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [openF, setOpenF] = useState(null), [tagFor, setTagFor] = useState(null);
+function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onMove, onDetail, editing, onEditClose }) {
+  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [openF, setOpenF] = useState(null), [tagFor, setTagFor] = useState(null), [xfer, setXfer] = useState(null);
   useBack(!!sel, () => setSel(null));
   useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
@@ -1414,7 +1415,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
   const keys = [...new Set(trips.map((t) => ym(t.start)))].sort((a, b) => b - a), mk = keys.includes(mSel) ? mSel : keys[0];
-  const usedTags = TRIP_TAGS.filter((g) => trips.some((t) => t.tag === g)), tf = usedTags.includes(tagF) ? tagF : null;
+  const tf = TRIP_TAGS.includes(tagF) ? tagF : null;
   const monthLabel = (k) => new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' });
   const mTrips = trips.filter((t) => ym(t.start) === mk && (!tf || t.tag === tf));
   return (
@@ -1454,24 +1455,40 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
         <View style={{ marginTop: 4 }}>
           {keys.length > 0 && (
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 'm' ? null : 'm')}><Text style={s.navText}>{monthLabel(mk)}</Text><Ionicons name={openF === 'm' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>
-              {usedTags.length > 0 && <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 't' ? null : 't')}><Text style={s.navText}>{tf || 'Tüm etiketler'}</Text><Ionicons name={openF === 't' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>}
+              <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 'm' ? null : 'm')}><Text style={s.navText} numberOfLines={1}>{monthLabel(mk)}</Text><Ionicons name={openF === 'm' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>
+              <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 't' ? null : 't')}><Text style={s.navText} numberOfLines={1}>{tf || 'Tüm etiketler'}</Text><Ionicons name={openF === 't' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>
+              <TouchableOpacity style={[s.fpill, xfer && { backgroundColor: C.sel }]} onPress={() => { setOpenF(null); setXfer(xfer ? null : []); }}><Ionicons name={xfer ? 'close' : 'swap-horizontal'} size={16} color={C.text} /><Text style={s.navText}>{xfer ? 'Vazgeç' : 'Aktar'}</Text></TouchableOpacity>
             </View>
           )}
           {openF === 'm' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{keys.map((k) => <TouchableOpacity key={k} style={{ paddingVertical: 12 }} onPress={() => { setMSel(k); setOpenF(null); }}><Text style={[s.itemTitle, k === mk && { color: C.accent }]}>{monthLabel(k)}</Text></TouchableOpacity>)}</View>}
-          {openF === 't' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{[null, ...usedTags].map((g) => <TouchableOpacity key={String(g)} style={{ paddingVertical: 12 }} onPress={() => { setTagF(g); setOpenF(null); }}><Text style={[s.itemTitle, g === tf && { color: C.accent }]}>{g || 'Tüm etiketler'}</Text></TouchableOpacity>)}</View>}
+          {openF === 't' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{[null, ...TRIP_TAGS].map((g) => <TouchableOpacity key={String(g)} style={{ paddingVertical: 12 }} onPress={() => { setTagF(g); setOpenF(null); }}><Text style={[s.itemTitle, g === tf && { color: C.accent }]}>{g || 'Tüm etiketler'}</Text></TouchableOpacity>)}</View>}
+          {xfer && <Text style={[s.itemSub, { marginTop: 10 }]}>Sürüşler, bittikten sonra 3 gün içinde başka araca aktarılabilir. Aktarılacakları seç.</Text>}
+          {xfer && xfer.length > 0 && (
+            <TouchableOpacity style={[s.btn, { marginTop: 10 }]} onPress={() => {
+              const others = (me.vehicles || []).filter((v) => v.id !== (me.vid || 'v0'));
+              if (!others.length) return AlertX.alert('Başka araç yok', 'Önce Araç sekmesinden aktarılacak aracı ekle.');
+              AlertX.alert('Hangi araca aktarılsın?', `${xfer.length} sürüş`, [...others.slice(0, 6).map((v) => ({ text: `${v.brand} ${v.model}`, onPress: () => { onMove(xfer, v.id); setXfer(null); } })), { text: 'Vazgeç', style: 'cancel' }]);
+            }}><Text style={s.btnText}>{xfer.length} sürüşü aktar</Text></TouchableOpacity>
+          )}
           {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
           <View style={{ marginTop: 12 }}>
             {mTrips.map((t) => (
-              <TouchableOpacity key={t.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }]} onPress={() => setSel(t)}>
+              <TouchableOpacity key={t.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }, xfer && !canMove(t) && { opacity: 0.5 }]} onPress={() => {
+                if (!xfer) return setSel(t);
+                if (!canMove(t)) return AlertX.alert('Süre doldu', 'Sürüşler yalnızca bittikten sonraki 3 gün içinde aktarılabilir.');
+                setXfer((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]));
+              }}>
+                {xfer && <Ionicons name={!canMove(t) ? 'lock-closed' : xfer.includes(t.id) ? 'checkbox' : 'square-outline'} size={22} color={xfer.includes(t.id) ? C.accent : C.dim} style={{ marginRight: 12 }} />}
                 <View style={{ flex: 1 }}>
                   <Text style={s.itemTitle}>{fmtDate(t.start)}</Text>
                   <Text style={s.itemSub}>{t.dist.toFixed(1)} km • {fmtTime(t.duration)} • maks. {Math.round(t.max)} km/s</Text>
                 </View>
-                <TouchableOpacity onPress={() => setTagFor(t)} style={[s.fpill, { paddingVertical: 8, paddingHorizontal: 12, backgroundColor: t.tag ? TAG_COL[t.tag] + '33' : C.line }]}>
-                  {!t.tag && <Ionicons name="pricetag-outline" size={14} color={C.text} />}
-                  <Text style={[s.navText, { fontSize: 13 }, t.tag && { color: TAG_COL[t.tag], fontWeight: '700' }]}>{t.tag || 'Etiket'}</Text>
-                </TouchableOpacity>
+                {!xfer && (
+                  <TouchableOpacity onPress={() => setTagFor(t)} style={[s.fpill, { paddingVertical: 8, paddingHorizontal: 12, backgroundColor: t.tag ? TAG_COL[t.tag] + '33' : C.line }]}>
+                    {!t.tag && <Ionicons name="pricetag-outline" size={14} color={C.text} />}
+                    <Text style={[s.navText, { fontSize: 13 }, t.tag && { color: TAG_COL[t.tag], fontWeight: '700' }]}>{t.tag || 'Etiket'}</Text>
+                  </TouchableOpacity>
+                )}
               </TouchableOpacity>
             ))}
           </View>
@@ -1513,9 +1530,19 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
 }
 
 // Harita: OpenStreetMap verisi (Leaflet + CARTO karanlık katman). API anahtarı gerekmez.
+// Harita kütüphanesi (Leaflet): ilk internetli açılışta indirilip telefona kaydedilir, sonra internetsiz de açılır
+const LF = { js: '', css: '' };
+(async () => {
+  try {
+    for (const [k, url] of [['js', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'], ['css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css']]) {
+      const f = FileSystem.documentDirectory + 'leaflet_1.9.4.' + k, i = await FileSystem.getInfoAsync(f);
+      if (i.exists) LF[k] = await FileSystem.readAsStringAsync(f);
+      else { const t = await (await fetch(url)).text(); if (t.length > 1000 && !/^\s*</.test(t)) { await FileSystem.writeAsStringAsync(f, t); LF[k] = t; } }
+    }
+  } catch {}
+})();
 const leafletHtml = (interactive) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+${LF.js && LF.css && LF.js.indexOf('</script') < 0 ? '<style>' + LF.css + '</style><script>' + LF.js + '</script>' : '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'}
 <style>html,body,#m{margin:0;height:100%;background:#000}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="m"></div><script>
 var map=L.map('m',{zoomControl:false,dragging:${interactive},touchZoom:${interactive},doubleClickZoom:${interactive},scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([39,35],5);
 var E='https://services.arcgisonline.com/ArcGIS/rest/services/';
@@ -4123,7 +4150,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4317,7 +4344,7 @@ function AppInner({ ready }) {
     setTagAsk(t);
   };
 
-  useEffect(() => { if (profile && trips.length && acct === 'in' && link !== 'wait') syncProfile(profile, trips); }, [profile, trips.length, acct, link]);
+  useEffect(() => { if (profile && trips.length && acct === 'in' && link !== 'wait') syncProfile(profile, trips); }, [profile, trips.length, acct, link, moved]);
   const saveProfile = (p0) => { if (profile === null) AsyncStorage.setItem(NKEY, String(NEWS_VERSION)).catch(() => {}); const p = initGarage(p0); setProfile(p); AsyncStorage.setItem(PKEY, JSON.stringify(p)).catch(() => {}); };
 
   // Hesap bağlama: eski kullanıcı kendi kullanıcı adını sahiplenir, yeni telefonda profil sunucudan geri gelir
@@ -4517,6 +4544,7 @@ function AppInner({ ready }) {
     const sub = Notifications.addNotificationResponseReceivedListener((r) => { go(r).catch(() => {}); });
     return () => sub.remove();
   }, []);
+  const moveTrips = (ids, vid) => { setTrips((p) => { const n = p.map((t) => (ids.includes(t.id) && canMove(t) ? { ...t, veh: vid } : t)); persistTrips(n); return n; }); setMoved((k) => k + 1); };
   const updateTrip = (id, patch) => setTrips((p) => { const n = p.map((t) => (t.id === id ? { ...t, ...patch } : t)); persistTrips(n); return n; });
   const del = (id) => { const n = trips.filter((t) => t.id !== id); setTrips(n); persistTrips(n); };
 
@@ -4593,7 +4621,7 @@ function AppInner({ ready }) {
           {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} park={park} onParkOff={() => { if (park.manual) { setParkMan(null); AsyncStorage.removeItem('@apexdrive_parkman').catch(() => {}); } else { setParkOff(park.id); AsyncStorage.setItem('@apexdrive_parkoff', park.id).catch(() => {}); } }} onParkSet={(p) => { const v = { latitude: p.latitude, longitude: p.longitude, t: Date.now() }; setParkMan(v); AsyncStorage.setItem('@apexdrive_parkman', JSON.stringify(v)).catch(() => {}); }} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
-          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onDetail={setDetailOpen} editing={profEdit} onEditClose={() => setProfEdit(false)} />}
+          {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onMove={moveTrips} onDetail={setDetailOpen} editing={profEdit} onEditClose={() => setProfEdit(false)} />}
         </View>
         <View style={s.navWrap} pointerEvents="box-none">
           <View style={s.pill}>
