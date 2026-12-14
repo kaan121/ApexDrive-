@@ -52,6 +52,10 @@ class DriveService : Service() {
   private var moved = false
   private var firstFix: Location? = null
   private val handler = Handler(Looper.getMainLooper())
+  override fun onCreate() {
+    super.onCreate()
+    running = true
+  }
   private val tick = object : Runnable {
     override fun run() {
       if (client == null) return
@@ -125,6 +129,14 @@ class DriveService : Service() {
     if (intent == null) { // sistem servisi yeniden başlattı: süren kayıt yoksa gereksiz açık kalma
       goForeground()
       if (Store.activeName(this).isEmpty()) { stopSelf(); return START_NOT_STICKY }
+    }
+    if (intent?.action == ACTION_EXIT) { // "araçtan indi" olayı: araç hâlâ hareket halindeyse (yanlış alarm) yok say, durduysa düşük güçle bekle
+      val l = lastLoc
+      val moving = !waiting && l != null && System.currentTimeMillis() - l.time < 20000L && l.hasSpeed() && l.speed > 2.5f
+      if (moving) { Diag.add(this, "CIKTI yoksayildi: arac hareket halinde") /* TEŞHİS */; return START_STICKY }
+      if (client == null) { stopSelf(); return START_NOT_STICKY }
+      if (waiting) { waitSince = System.currentTimeMillis(); waitLimit = GEO_WAIT_MS } else startWaiting("CIKTI, hareket bekleniyor", GEO_WAIT_MS) // TEŞHİS
+      return START_STICKY
     }
     if (intent?.action == ACTION_FINISH) { // kullanıcı uygulamadan bitirdi: kayıt biter ama servis hareket beklemeye geçer
       if (client == null) { stopSelf(); return START_NOT_STICKY }
@@ -229,7 +241,7 @@ class DriveService : Service() {
     }
     buf.clear()
     Geo.clear(this)
-    Diag.add(this, "kayit basladi" + (if (confirmed) " (GPS dogruladi)" else "") + (if (added > 0) ", " + added + " nokta tampondan eklendi" else "")) // TEŞHİS
+    Diag.add(this, "kayit basladi, arac " + p.getString("veh", "v0") + (if (confirmed) " (GPS dogruladi)" else "") + (if (added > 0) ", " + added + " nokta tampondan eklendi" else "")) // TEŞHİS
     goForeground()
     requestUpdates(true)
   }
@@ -283,6 +295,7 @@ class DriveService : Service() {
 
   override fun onDestroy() {
     Diag.add(this, "servis durdu: " + pts + " nokta, " + bad + " zayif konum atildi") // TEŞHİS
+    running = false
     handler.removeCallbacks(tick)
     client?.removeLocationUpdates(callback)
     client = null
@@ -299,6 +312,8 @@ class DriveService : Service() {
   companion object {
     const val ACTION_FINISH = "expo.modules.apexdrive.FINISH"
     const val ACTION_WAIT = "expo.modules.apexdrive.WAIT"
+    const val ACTION_EXIT = "expo.modules.apexdrive.EXIT"
+    @Volatile var running = false
     private const val CH = "apexdrive_drive"
     private const val NID = 4107
     private const val IDLE_MS = 300000L
@@ -311,6 +326,7 @@ class DriveService : Service() {
     private const val MAX_FALSE = 5
     fun start(c: Context) { ContextCompat.startForegroundService(c, Intent(c, DriveService::class.java)) }
     fun stop(c: Context) { c.stopService(Intent(c, DriveService::class.java)) }
+    fun exit(c: Context) { if (running) c.startService(Intent(c, DriveService::class.java).setAction(ACTION_EXIT)) }
     fun wait(c: Context) { ContextCompat.startForegroundService(c, Intent(c, DriveService::class.java).setAction(ACTION_WAIT)) }
   }
 }
