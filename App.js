@@ -228,6 +228,30 @@ function replayPoints(ps, veh, d0) {
   finally { driving = prev.driving; R = prev.R; onTick = prev.onTick; lastSave = prev.lastSave; }
   return d;
 }
+// Bölünmüş kayıtları birleştirir: aynı araçta, öncekinin bitişi ile sonrakinin başlangıcı arası 90 sn'den kısa ve mantıklı uzaklıktaysa tek sürüş olur
+const mergeRaw = (list) => {
+  const out = [];
+  for (const x of list) {
+    const p = out[out.length - 1];
+    if (p && p.veh === x.veh && p.pts.length && x.pts.length) {
+      const a = p.pts[p.pts.length - 1], b = x.pts[0], gap = (b[0] - a[0]) / 1000;
+      if (gap >= 0 && gap <= 90 && hav({ latitude: a[1], longitude: a[2] }, { latitude: b[1], longitude: b[2] }) * 1000 <= 40 * gap + 200) { p.pts = p.pts.concat(x.pts); p.ids.push(x.id); continue; }
+    }
+    out.push({ ...x, ids: [x.id] });
+  }
+  return out;
+};
+// Hangi aracın ne zaman seçili olduğunu tutar: otomatik sürüş, başladığı andaki seçili araca yazılır
+const VLOG = '@apexdrive_vlog';
+async function noteVehicle(vid) {
+  try {
+    const raw = await AsyncStorage.getItem(VLOG), l = raw ? JSON.parse(raw) : [];
+    if (!l.length || l[l.length - 1].v !== vid) { l.push({ t: Date.now(), v: vid }); await AsyncStorage.setItem(VLOG, JSON.stringify(l.slice(-200))); }
+  } catch {}
+}
+async function vehAt(ts, fallback) {
+  try { let v = null; for (const e of JSON.parse((await AsyncStorage.getItem(VLOG)) || '[]')) if (e.t <= ts) v = e.v; return v || fallback; } catch { return fallback; }
+}
 function tripFromPoints(ps, veh) {
   if (!ps || ps.length < 2) { ND.addLog(`iceri aktarildi: ${ps ? ps.length : 0} nokta, cok kisa -> elendi`).catch(() => {}); return null; } // TEŞHİS
   const d = replayPoints(ps, veh);
@@ -4259,9 +4283,13 @@ function AppInner({ ready }) {
     if (!ND || driving || !tripsReady.current || importing.current) return [];
     importing.current = true;
     try {
-      const raw = JSON.parse(await ND.takeTrips());
+      const raw = mergeRaw(JSON.parse(await ND.takeTrips()));
       if (!raw.length || driving) return [];
-      const ids = raw.map((x) => x.id), made = raw.map((x) => tripFromPoints(x.pts, x.veh)).filter(Boolean);
+      const ids = raw.flatMap((x) => x.ids), made = (await Promise.all(raw.map(async (x) => {
+        const v = await vehAt(x.pts.length ? x.pts[0][0] : 0, x.veh);
+        if (v !== x.veh) ND.addLog(`arac farkli: kayit ${x.veh}, secili ${v} -> ${v}`).catch(() => {}); // TEŞHİS
+        return tripFromPoints(x.pts, v);
+      }))).filter(Boolean);
       if (!made.length) { ND.ackTrips(ids); return []; }
       setTrips((p) => { const have = new Set(p.map((t) => t.id)), n = [...made.filter((t) => !have.has(t.id)), ...p].sort((a, b) => b.start - a.start); persistTrips(n).then((ok) => ok && ND.ackTrips(ids)); return n; });
       setToast(`🚗 ${made.length} sürüş otomatik kaydedildi`); setTimeout(() => setToast(''), 2800);
@@ -4482,6 +4510,7 @@ function AppInner({ ready }) {
     if (!pReady) return;
     if (ND && profile) ND.setEnabled(!!prefs.auto, profile.vid || 'v0').catch(() => {});
   }, [prefs.auto, pReady, profile && profile.vid, !!profile]);
+  useEffect(() => { if (profile && profile.vid) noteVehicle(profile.vid); }, [profile && profile.vid]);
   useEffect(() => {
     AsyncStorage.getItem(VKEY).then((v) => { vLoaded.current = true; if (v) { const j = JSON.parse(v); setDocsBy(j.by || (j.docs ? { v0: j.docs } : {})); if (j.rem) setRem(j.rem); } }).catch(() => { vLoaded.current = true; });
   }, []);
