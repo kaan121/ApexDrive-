@@ -1403,6 +1403,30 @@ function TagSheet({ title, cur, onPick, onClose }) {
     </Modal>
   );
 }
+// Seçenek düğmesi: basınca seçenekler düğmenin altında yüzen bir pencerede açılır, sayfadaki içerik kaymaz
+function DropFilter({ label, options, value, onPick }) {
+  const [anchor, setAnchor] = useState(null), ref = useRef(null), { width: SW, height: SH } = Dimensions.get('window');
+  const open = () => ref.current && ref.current.measureInWindow((x, y, w, h) => setAnchor({ x, y, w, h }));
+  return (
+    <View ref={ref} collapsable={false} style={{ flex: 1 }}>
+      <TouchableOpacity style={[s.fpill, { justifyContent: 'space-between' }]} onPress={open}>
+        <Text style={s.navText} numberOfLines={1}>{label}</Text><Ionicons name="chevron-down" size={16} color={C.dim} />
+      </TouchableOpacity>
+      {anchor && (
+        <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => setAnchor(null)}>
+          <View style={{ flex: 1 }}>
+            <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFill} onPress={() => setAnchor(null)} />
+            <View style={{ position: 'absolute', left: Math.max(12, Math.min(anchor.x, SW - 232)), top: anchor.y + anchor.h + 6, width: Math.max(anchor.w, 220), maxHeight: Math.max(160, Math.min(340, SH - anchor.y - anchor.h - 40)), backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
+              <ScrollView nestedScrollEnabled>
+                {options.map(([l, v]) => <TouchableOpacity key={String(v)} style={{ paddingVertical: 13, paddingHorizontal: 16 }} onPress={() => { setAnchor(null); onPick(v); }}><Text style={[s.itemTitle, v === value && { color: C.accent }]}>{l}</Text></TouchableOpacity>)}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      )}
+    </View>
+  );
+}
 function ProfileEdit({ me, onAvatar, onCover, onClose }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -1431,7 +1455,7 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
   );
 }
 function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onMove, onDetail, editing, onEditClose }) {
-  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [openF, setOpenF] = useState(null), [tagFor, setTagFor] = useState(null), [xfer, setXfer] = useState(null);
+  const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [tagFor, setTagFor] = useState(null), [xfer, setXfer] = useState(null);
   useBack(!!sel, () => setSel(null));
   useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
   if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
@@ -1479,13 +1503,11 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
         <View style={{ marginTop: 4 }}>
           {keys.length > 0 && (
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 'm' ? null : 'm')}><Text style={s.navText} numberOfLines={1}>{monthLabel(mk)}</Text><Ionicons name={openF === 'm' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>
-              <TouchableOpacity style={[s.fpill, { flex: 1, justifyContent: 'space-between' }]} onPress={() => setOpenF(openF === 't' ? null : 't')}><Text style={s.navText} numberOfLines={1}>{tf || 'Tüm etiketler'}</Text><Ionicons name={openF === 't' ? 'chevron-up' : 'chevron-down'} size={16} color={C.dim} /></TouchableOpacity>
-              <TouchableOpacity style={[s.fpill, xfer && { backgroundColor: C.sel }]} onPress={() => { setOpenF(null); setXfer(xfer ? null : []); }}><Ionicons name={xfer ? 'close' : 'swap-horizontal'} size={16} color={C.text} /><Text style={s.navText}>{xfer ? 'Vazgeç' : 'Aktar'}</Text></TouchableOpacity>
+              <DropFilter label={monthLabel(mk)} options={keys.map((k) => [monthLabel(k), k])} value={mk} onPick={setMSel} />
+              <DropFilter label={tf || 'Tüm etiketler'} options={[['Tüm etiketler', null], ...TRIP_TAGS.map((g) => [g, g])]} value={tf} onPick={setTagF} />
+              <TouchableOpacity style={[s.fpill, xfer && { backgroundColor: C.sel }]} onPress={() => setXfer(xfer ? null : [])}><Ionicons name={xfer ? 'close' : 'swap-horizontal'} size={16} color={C.text} /><Text style={s.navText}>{xfer ? 'Vazgeç' : 'Aktar'}</Text></TouchableOpacity>
             </View>
           )}
-          {openF === 'm' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{keys.map((k) => <TouchableOpacity key={k} style={{ paddingVertical: 12 }} onPress={() => { setMSel(k); setOpenF(null); }}><Text style={[s.itemTitle, k === mk && { color: C.accent }]}>{monthLabel(k)}</Text></TouchableOpacity>)}</View>}
-          {openF === 't' && <View style={[s.item, { marginTop: 8, marginBottom: 0, paddingVertical: 4 }]}>{[null, ...TRIP_TAGS].map((g) => <TouchableOpacity key={String(g)} style={{ paddingVertical: 12 }} onPress={() => { setTagF(g); setOpenF(null); }}><Text style={[s.itemTitle, g === tf && { color: C.accent }]}>{g || 'Tüm etiketler'}</Text></TouchableOpacity>)}</View>}
           {xfer && <Text style={[s.itemSub, { marginTop: 10 }]}>Sürüşler, bittikten sonra 3 gün içinde başka araca aktarılabilir. Aktarılacakları seç.</Text>}
           {xfer && xfer.length > 0 && (
             <TouchableOpacity style={[s.btn, { marginTop: 10 }]} onPress={() => {
