@@ -256,8 +256,9 @@ function tripFromPoints(ps, veh) {
   if (!ps || ps.length < 2) { ND.addLog(`iceri aktarildi: ${ps ? ps.length : 0} nokta, cok kisa -> elendi`).catch(() => {}); return null; } // TEŞHİS
   const d = replayPoints(ps, veh);
   d.savedAt = ps[ps.length - 1][0];
-  const ok = d.dist >= 0.3 && d.max >= 20; // GPS kayması: yerinde dururken oluşan sahte sürüşler atılır
-  ND.addLog(`iceri aktarildi: ${ps.length} nokta, ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0} -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
+  const net = d.route.length > 1 ? hav(d.route[0], d.route[d.route.length - 1]) : 0; // başlangıç-bitiş düz mesafe (km)
+  const ok = d.dist >= 0.3 && d.max >= 20 && !(d.dist < 1 && net < 0.15); // GPS kayması: yerinde dururken oluşan ve kendi etrafında dönen sahte sürüşler atılır
+  ND.addLog(`iceri aktarildi: ${ps.length} nokta, ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0}, duz ${Math.round(net * 1000)} m -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
   return ok ? buildTrip(d, true) : null;
 }
 
