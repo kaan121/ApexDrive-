@@ -257,7 +257,7 @@ function tripFromPoints(ps, veh) {
   const d = replayPoints(ps, veh);
   d.savedAt = ps[ps.length - 1][0];
   const net = d.route.length > 1 ? hav(d.route[0], d.route[d.route.length - 1]) : 0; // başlangıç-bitiş düz mesafe (km)
-  const ok = d.dist >= 0.3 && d.max >= 20 && !(d.dist < 1 && net < 0.15); // GPS kayması: yerinde dururken oluşan ve kendi etrafında dönen sahte sürüşler atılır
+  const ok = d.dist >= 0.3 && d.max >= 20 && !(d.dist < 2 && net < 0.4); // GPS kayması: yerinde dururken oluşan, kendi etrafında dönen ya da kısa süre kayan sahte sürüşler atılır
   ND.addLog(`iceri aktarildi: ${ps.length} nokta, ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0}, duz ${Math.round(net * 1000)} m -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
   return ok ? buildTrip(d, true) : null;
 }
@@ -530,7 +530,7 @@ function CustomizeScreen({ prefs, setPrefs, light, vt, onClose }) {
     </Modal>
   );
 }
-function Drive({ on, live, onStart, onStop, auto, onAuto }) {
+function Drive({ on, live, onStart, onStop, auto, onAuto, ask, onAsk }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }}>
       <Text style={s.title}>Sürüş</Text>
@@ -547,12 +547,16 @@ function Drive({ on, live, onStart, onStop, auto, onAuto }) {
       <TouchableOpacity style={[s.btn, on && { backgroundColor: '#FF6B6B' }]} onPress={on ? onStop : onStart}>
         <Text style={s.btnText}>{on ? 'Sürüşü bitir' : 'Sürüşü başlat'}</Text>
       </TouchableOpacity>
-      {!!ND && (
+      {!!ND && (<>
         <View style={[s.item, { flexDirection: 'row', alignItems: 'center', marginTop: 14, marginBottom: 0 }]}>
           <View style={{ flex: 1 }}><Text style={s.itemTitle}>Otomatik sürüş kaydı</Text><Text style={s.itemSub}>Araçta olduğunu algılayınca kendiliğinden kaydeder</Text></View>
           <Switch value={!!auto} onValueChange={onAuto} trackColor={{ false: C.line, true: C.accent }} thumbColor="#fff" />
         </View>
-      )}
+        <View style={[s.item, { flexDirection: 'row', alignItems: 'center', marginTop: 10, marginBottom: 0 }]}>
+          <View style={{ flex: 1 }}><Text style={s.itemTitle}>Araç hatırlatması</Text><Text style={s.itemSub}>Birden fazla aracın varsa, kayıt bitince hangi araca yazıldığını sorar</Text></View>
+          <Switch value={!!ask} onValueChange={onAsk} trackColor={{ false: C.line, true: C.accent }} thumbColor="#fff" />
+        </View>
+      </>)}
       <Text style={s.hint}>Sürerken telefonu kullanma. Trafik kurallarına uy.</Text>
     </ScrollView>
   );
@@ -1386,7 +1390,8 @@ function LaunchSection({ runs }) {
   );
 }
 const TRIP_TAGS = ['İş', 'Tatil', 'Pist', 'Günlük', 'Gezi'];
-const canMove = (t) => Date.now() - (t.start + (t.duration || 0) * 1000) <= 3 * 864e5; // sürüşten sonra 3 gün içinde başka araca aktarılabilir
+const MOVE_DAYS = 10; // sürüş bittikten sonra kaç gün içinde başka araca aktarılabilir
+const canMove = (t) => Date.now() - (t.start + (t.duration || 0) * 1000) <= MOVE_DAYS * 864e5;
 const TAG_COL = { İş: '#5B5BE0', Tatil: '#FF9500', Pist: '#FF453A', Günlük: '#34C759', Gezi: '#BF5AF2' };
 function TagSheet({ title, cur, onPick, onClose }) {
   return (
@@ -1457,9 +1462,14 @@ function ProfileEdit({ me, onAvatar, onCover, onClose }) {
 }
 function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, onDelete, onMove, onDetail, editing, onEditClose }) {
   const [sel, setSel] = useState(null), [ptab, setPtab] = useState('info'), [mSel, setMSel] = useState(null), [tagF, setTagF] = useState(null), [tagFor, setTagFor] = useState(null), [xfer, setXfer] = useState(null);
+  const askMove = (ids, done) => {
+    const others = (me.vehicles || []).filter((v) => v.id !== (me.vid || 'v0'));
+    if (!others.length) return AlertX.alert('Başka araç yok', 'Önce Araç sekmesinden aktarılacak aracı ekle.');
+    AlertX.alert('Hangi araca aktarılsın?', `${ids.length} sürüş`, [...others.slice(0, 6).map((v) => ({ text: `${v.brand} ${v.model}`, onPress: () => { onMove(ids, v.id); done && done(); } })), { text: 'Vazgeç', style: 'cancel' }]);
+  };
   useBack(!!sel, () => setSel(null));
   useEffect(() => { onDetail && onDetail(!!sel); }, [!!sel]);
-  if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} />;
+  if (sel) return <Detail t={trips.find((x) => x.id === sel.id) || sel} onBack={() => setSel(null)} onDelete={() => AlertX.alert('Sürüş silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { onDelete(sel.id); setSel(null); } }])} onUpdate={onUpdate} onTransfer={canMove(sel) ? () => askMove([sel.id], () => setSel(null)) : undefined} />;
   const tt = totals(trips), avgS = avgScore(trips);
   const lp = tt.left + tt.right ? (tt.left / (tt.left + tt.right)) * 100 : 50;
   const ym = (ts) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
@@ -1509,20 +1519,16 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
               <TouchableOpacity style={[s.fpill, xfer && { backgroundColor: C.sel }]} onPress={() => setXfer(xfer ? null : [])}><Ionicons name={xfer ? 'close' : 'swap-horizontal'} size={16} color={C.text} /><Text style={s.navText}>{xfer ? 'Vazgeç' : 'Aktar'}</Text></TouchableOpacity>
             </View>
           )}
-          {xfer && <Text style={[s.itemSub, { marginTop: 10 }]}>Sürüşler, bittikten sonra 3 gün içinde başka araca aktarılabilir. Aktarılacakları seç.</Text>}
+          {xfer && <Text style={[s.itemSub, { marginTop: 10 }]}>{`Sürüşler, bittikten sonra ${MOVE_DAYS} gün içinde başka araca aktarılabilir. Aktarılacakları seç.`}</Text>}
           {xfer && xfer.length > 0 && (
-            <TouchableOpacity style={[s.btn, { marginTop: 10 }]} onPress={() => {
-              const others = (me.vehicles || []).filter((v) => v.id !== (me.vid || 'v0'));
-              if (!others.length) return AlertX.alert('Başka araç yok', 'Önce Araç sekmesinden aktarılacak aracı ekle.');
-              AlertX.alert('Hangi araca aktarılsın?', `${xfer.length} sürüş`, [...others.slice(0, 6).map((v) => ({ text: `${v.brand} ${v.model}`, onPress: () => { onMove(xfer, v.id); setXfer(null); } })), { text: 'Vazgeç', style: 'cancel' }]);
-            }}><Text style={s.btnText}>{xfer.length} sürüşü aktar</Text></TouchableOpacity>
+            <TouchableOpacity style={[s.btn, { marginTop: 10 }]} onPress={() => askMove(xfer, () => setXfer(null))}><Text style={s.btnText}>{xfer.length} sürüşü aktar</Text></TouchableOpacity>
           )}
           {trips.length === 0 && <Text style={s.hint}>Henüz sürüş yok. Sağ alttaki oynat tuşuyla başlat.</Text>}
           <View style={{ marginTop: 12 }}>
             {mTrips.map((t) => (
               <TouchableOpacity key={t.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }, xfer && !canMove(t) && { opacity: 0.5 }]} onPress={() => {
                 if (!xfer) return setSel(t);
-                if (!canMove(t)) return AlertX.alert('Süre doldu', 'Sürüşler yalnızca bittikten sonraki 3 gün içinde aktarılabilir.');
+                if (!canMove(t)) return AlertX.alert('Süre doldu', `Sürüşler yalnızca bittikten sonraki ${MOVE_DAYS} gün içinde aktarılabilir.`);
                 setXfer((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]));
               }}>
                 {xfer && <Ionicons name={!canMove(t) ? 'lock-closed' : xfer.includes(t.id) ? 'checkbox' : 'square-outline'} size={22} color={xfer.includes(t.id) ? C.accent : C.dim} style={{ marginRight: 12 }} />}
@@ -4098,7 +4104,7 @@ const DEFY = { sigorta: 1, kasko: 1, vize: 2 };
 const addYears = (d, n) => { const x = new Date(d); x.setFullYear(x.getFullYear() + n); return x; };
 const fmtOut = (d) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
 
-function Detail({ t, onBack, onDelete, onUpdate }) {
+function Detail({ t, onBack, onDelete, onUpdate, onTransfer }) {
   const [sharing, setSharing] = useState(false), [sn, setSn] = useState(false), [note, setNote] = useState(t.note || ''), nref = useRef(note);
   nref.current = note;
   const saveNote = () => { const v = nref.current.trim(); if (v !== (t.note || '')) onUpdate(t.id, { note: v }); };
@@ -4126,6 +4132,7 @@ function Detail({ t, onBack, onDelete, onUpdate }) {
       </View>
       <TouchableOpacity style={s.btn} onPress={() => setSharing(true)}><Text style={s.btnText}>Sürüşü paylaş</Text></TouchableOpacity>
       {t.route?.length > 1 && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={() => exportGpx(t)}><Text style={[s.btnText, { color: C.accent }]}>GPX olarak dışa aktar</Text></TouchableOpacity>}
+      {onTransfer && <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={onTransfer}><Text style={[s.btnText, { color: C.accent }]}>Başka araca aktar</Text></TouchableOpacity>}
       <TouchableOpacity style={[s.btn, { backgroundColor: C.card, marginTop: 10 }]} onPress={onDelete}>
         <Text style={[s.btnText, { color: '#FF6B6B' }]}>Sürüşü sil</Text>
       </TouchableOpacity>
@@ -4188,7 +4195,7 @@ function AppInner({ ready }) {
   const eff = prefs.theme === 'system' ? (sysScheme === 'light' ? 'light' : 'dark') : prefs.theme;
   if (curTheme !== eff + (prefs.accent || '')) { curTheme = eff + (prefs.accent || ''); const B = eff === 'light' ? LIGHT : DARK; C = prefs.accent ? { ...B, accent: prefs.accent, sel: mixHex(B.card, prefs.accent, 0.2) } : B; s = mk(); }
   const [menu, setMenu] = useState(false), [screen, setScreen] = useState(null), [cellStore, setCellStore] = useState([]);
-  const pLoaded = useRef(false), tripsReady = useRef(false), importing = useRef(false), uiReady = useRef(false), autoGen = useRef(0), ar = useRef({ id: '', n: 0 });
+  const pLoaded = useRef(false), tripsReady = useRef(false), importing = useRef(false), uiReady = useRef(false), autoGen = useRef(0), ar = useRef({ id: '', n: 0 }), askRef = useRef({}), tripsRef = useRef([]), undoT = useRef(0);
   const [pReady, setPReady] = useState(false);
   const [dlg, setDlg] = useState(null);
   Dlg.show = setDlg;
@@ -4197,7 +4204,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0), [undo, setUndo] = useState(null);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4302,7 +4309,7 @@ function AppInner({ ready }) {
   };
 
   // Yerel modülün kaydettiği otomatik sürüşleri listeye ekler. Diskteki kayıt, liste diske yazıldıktan sonra silinir.
-  const importAuto = async () => {
+  const importAuto = async (quiet) => {
     if (!ND || driving || !tripsReady.current || importing.current) return [];
     importing.current = true;
     try {
@@ -4315,7 +4322,11 @@ function AppInner({ ready }) {
       }))).filter(Boolean);
       if (!made.length) { ND.ackTrips(ids); return []; }
       setTrips((p) => { const have = new Set(p.map((t) => t.id)), n = [...made.filter((t) => !have.has(t.id)), ...p].sort((a, b) => b.start - a.start); persistTrips(n).then((ok) => ok && ND.ackTrips(ids)); return n; });
-      setToast(`🚗 ${made.length} sürüş otomatik kaydedildi`); setTimeout(() => setToast(''), 2800);
+      const vs = askRef.current.vehicles || [], cur = vs.find((v) => v.id === made[0].veh);
+      if (!quiet && askRef.current.on && vs.length > 1 && cur) { // araç hatırlatması
+        const ids = made.map((t) => t.id), nm = (v) => `${v.brand} ${v.model}`;
+        AlertX.alert('Sürüş kaydedildi', `${made.length > 1 ? made.length + ' sürüş' : 'Sürüş'} otomatik kaydedildi. Araç: ${nm(cur)}`, [...vs.filter((v) => v.id !== cur.id).slice(0, 4).map((v) => ({ text: `${nm(v)} aracına aktar`, onPress: () => askRef.current.move(ids, v.id) })), { text: 'Doğru' }]);
+      } else { setToast(`🚗 ${made.length} sürüş otomatik kaydedildi`); setTimeout(() => setToast(''), 2800); }
       return made;
     } catch { return []; } finally { importing.current = false; }
   };
@@ -4349,7 +4360,7 @@ function AppInner({ ready }) {
     AR = null; ar.current = { id: '', n: 0 };
     setOn(false); setLive(zero); setRoute([]);
     for (let i = 0; i < 20 && importing.current; i++) await new Promise((r) => setTimeout(r, 100));
-    const made = await importAuto();
+    const made = await importAuto(true);
     if (made && made.length) { setTab('profile'); setShareTrip(made[0]); } else AlertX.alert('Sürüş çok kısa', 'Kaydedilecek kadar mesafe alınmadı.');
   };
 
@@ -4596,7 +4607,18 @@ function AppInner({ ready }) {
     const sub = Notifications.addNotificationResponseReceivedListener((r) => { go(r).catch(() => {}); });
     return () => sub.remove();
   }, []);
-  const moveTrips = (ids, vid) => { setTrips((p) => { const n = p.map((t) => (ids.includes(t.id) && canMove(t) ? { ...t, veh: vid } : t)); persistTrips(n); return n; }); setMoved((k) => k + 1); };
+  const setVeh = (m) => { setTrips((p) => { const n = p.map((t) => (m[t.id] ? { ...t, veh: m[t.id] } : t)); persistTrips(n); return n; }); setMoved((k) => k + 1); };
+  const moveTrips = (ids, vid) => {
+    const mv = tripsRef.current.filter((t) => ids.includes(t.id) && canMove(t) && (t.veh || 'v0') !== vid);
+    if (!mv.length) return;
+    setVeh(Object.fromEntries(mv.map((t) => [t.id, vid])));
+    clearTimeout(undoT.current);
+    setUndo({ prev: Object.fromEntries(mv.map((t) => [t.id, t.veh || 'v0'])), text: `${mv.length} sürüş aktarıldı` });
+    undoT.current = setTimeout(() => setUndo(null), 6000);
+  };
+  const undoMove = () => { clearTimeout(undoT.current); setVeh(undo.prev); setUndo(null); };
+  tripsRef.current = trips;
+  askRef.current = { on: prefs.autoAsk !== false, vehicles, move: moveTrips };
   const updateTrip = (id, patch) => setTrips((p) => { const n = p.map((t) => (t.id === id ? { ...t, ...patch } : t)); persistTrips(n); return n; });
   const del = (id) => { const n = trips.filter((t) => t.id !== id); setTrips(n); persistTrips(n); };
 
@@ -4669,7 +4691,7 @@ function AppInner({ ready }) {
           {tab === 'profile' && !detailOpen && <TouchableOpacity onPress={() => setProfEdit(true)} style={{ marginLeft: 'auto', padding: 6, marginRight: 4 }}><Ionicons name="create-outline" size={26} color={covered ? '#fff' : C.text} /></TouchableOpacity>}
         </View>
         <View style={{ flex: 1 }}>
-          {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} auto={prefs.auto} onAuto={toggleAuto} />}
+          {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} auto={prefs.auto} onAuto={toggleAuto} ask={prefs.autoAsk !== false} onAsk={(v) => setPrefs({ ...prefs, autoAsk: v })} />}
           {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} park={park} onParkOff={() => { if (park.manual) { setParkMan(null); AsyncStorage.removeItem('@apexdrive_parkman').catch(() => {}); } else { setParkOff(park.id); AsyncStorage.setItem('@apexdrive_parkoff', park.id).catch(() => {}); } }} onParkSet={(p) => { const v = { latitude: p.latitude, longitude: p.longitude, t: Date.now() }; setParkMan(v); AsyncStorage.setItem('@apexdrive_parkman', JSON.stringify(v)).catch(() => {}); }} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <VehicleTab me={profile} docs={docsBy[activeV] || {}} setDocs={(d) => setDocsBy((p) => ({ ...p, [activeV]: d }))} rem={rem} setRem={setRem} garage={{ vehicles, vid: activeV }} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} stats={{ km: totals(vTrips).dist, n: vTrips.length }} />}
@@ -4721,6 +4743,7 @@ function AppInner({ ready }) {
         {tagAsk && <TagSheet title="Bu sürüş neydi?" cur={null} onPick={(g) => { if (g) updateTrip(tagAsk.id, { tag: g }); setShareTrip(tagAsk); setTagAsk(null); }} onClose={() => { setShareTrip(tagAsk); setTagAsk(null); }} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
         {settingsOpen && <SettingsModal prefs={prefs} setPrefs={setPrefs} autoCheck={autoUpd} username={profile.username} email={sess.user && sess.user.email} onSignOut={doSignOut} onDeleteAccount={doDeleteAccount} onClose={() => { setSettingsOpen(false); setAutoUpd(false); }} />}
+        {!!undo && <View style={s.toastW} pointerEvents="box-none"><View style={[s.toast, { flexDirection: 'row', alignItems: 'center', gap: 16 }]}><Text style={s.toastT}>{undo.text}</Text><TouchableOpacity onPress={undoMove} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}><Text style={[s.toastT, { color: C.accent, fontWeight: '800' }]}>Geri al</Text></TouchableOpacity></View></View>}
         {!!toast && <View style={s.toastW} pointerEvents="none"><View style={s.toast}><Text style={s.toastT}>{toast}</Text></View></View>}
         {news && <NewsSheet items={news} onClose={() => { AsyncStorage.setItem(NKEY, String(NEWS_VERSION)).catch(() => {}); setNews(null); }} />}
         <DialogHost dlg={dlg} onClose={() => setDlg(null)} />
