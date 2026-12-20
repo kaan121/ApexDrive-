@@ -12,6 +12,7 @@ import * as CFG from './config';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { GH_REPO, BUILD } from './repo';
 import * as RP from './repo';
+import { LOGOS } from './logos';
 import { View, Text, TouchableOpacity, FlatList, StyleSheet, ScrollView, Modal, Image, TextInput, RefreshControl, Dimensions, Platform, Linking, ActivityIndicator, Animated, Easing, PanResponder, Keyboard, Switch, AppState, BackHandler, Vibration, PermissionsAndroid, useColorScheme } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SUPA_URL, SUPA_KEY } from './config';
@@ -394,7 +395,108 @@ TaskManager.defineTask(UPD_TASK, async () => { await notifyUpdate(); return Back
 // ---- Yardımcılar: toplamlar ve sıralama sunucusu ----
 const totals = (trips) => trips.reduce((a, t) => ({ dist: a.dist + t.dist, time: a.time + t.duration, still: a.still + (t.still || 0), n: a.n + 1, top: Math.max(a.top, t.max), left: a.left + (t.left || 0), right: a.right + (t.right || 0), brake: a.brake + t.brake, hacc: a.hacc + t.acc, dec: Math.max(a.dec, t.maxDec || 0), acc: Math.max(a.acc, t.maxAcc || 0), g: Math.max(a.g, t.maxG), stops: a.stops + t.stops }), { dist: 0, time: 0, still: 0, n: 0, top: 0, left: 0, right: 0, brake: 0, hacc: 0, dec: 0, acc: 0, g: 0, stops: 0 });
 const tripsOf = (trips, vid) => trips.filter((t) => (t.veh || 'v0') === (vid || 'v0'));
-const carOf = (v) => ({ brand: v.brand, model: v.model, year: v.year, vtype: v.vtype });
+// Model nesilleri: Marka|Model|etiket@başlangıç-bitiş (bitiş dahil değil, boşsa hâlâ süren). Elle yazıldığı için bazı yıllar ±1 sapabilir.
+const GENS = (() => { const o = {}; `Renault|Clio|1@1990-1998,2@1998-2005,3@2005-2012,4@2012-2019,5@2019-
+Renault|Megane|1@1995-2002,2@2002-2008,3@2008-2016,4@2016-
+Renault|Captur|1@2013-2019,2@2019-
+Renault|Symbol|1@1999-2008,2@2008-2013,3@2013-2021
+Fiat|Doblo|1@2000-2010,2@2010-
+Fiat|Panda|2@2003-2012,3@2012-
+Fiat|Tipo|1@1988-1996,2@2015-
+Volkswagen|Polo|1@1975-1981,2@1981-1994,3@1994-2001,4@2001-2009,5@2009-2017,6@2017-
+Volkswagen|Golf|1@1974-1983,2@1983-1991,3@1991-1997,4@1997-2003,5@2003-2008,6@2008-2012,7@2012-2019,8@2019-
+Volkswagen|Passat|B3@1988-1993,B4@1993-1996,B5@1996-2005,B6@2005-2010,B7@2010-2014,B8@2014-
+Volkswagen|Jetta|5@2005-2011,6@2011-2018,7@2018-
+Volkswagen|Tiguan|1@2007-2016,2@2016-
+Toyota|Corolla|E100@1991-1997,E110@1997-2002,E120@2002-2007,E150@2007-2013,E170@2013-2019,E210@2019-
+Toyota|Yaris|1@1999-2005,2@2005-2011,3@2011-2020,4@2020-
+Toyota|Auris|1@2006-2012,2@2012-2019
+Toyota|RAV4|1@1994-2000,2@2000-2005,3@2005-2012,4@2012-2018,5@2018-
+Ford|Focus|1@1998-2004,2@2004-2011,3@2011-2018,4@2018-
+Ford|Fiesta|4@1995-2002,5@2002-2008,6@2008-2017,7@2017-
+Ford|Mondeo|1@1993-1996,2@1996-2000,3@2000-2007,4@2007-2014,5@2014-
+Ford|Kuga|1@2008-2012,2@2012-2019,3@2019-
+Opel|Astra|F@1991-1998,G@1998-2004,H@2004-2009,J@2009-2015,K@2015-2021,L@2021-
+Opel|Corsa|B@1993-2000,C@2000-2006,D@2006-2014,E@2014-2019,F@2019-
+Opel|Insignia|A@2008-2017,B@2017-
+Opel|Mokka|A@2012-2020,B@2020-
+Peugeot|208|1@2012-2019,2@2019-
+Peugeot|308|1@2007-2013,2@2013-2021,3@2021-
+Peugeot|508|1@2010-2018,2@2018-
+Peugeot|2008|1@2013-2019,2@2019-
+Peugeot|3008|1@2009-2016,2@2016-
+Honda|Civic|7@2000-2006,8@2006-2012,9@2012-2016,10@2016-2021,11@2021-
+Honda|CR-V|1@1995-2001,2@2001-2006,3@2006-2012,4@2012-2018,5@2018-
+Honda|Jazz|1@2001-2008,2@2008-2015,3@2015-2020,4@2020-
+Hyundai|i10|1@2008-2013,2@2013-2019,3@2019-
+Hyundai|i20|1@2008-2014,2@2014-2020,3@2020-
+Hyundai|i30|1@2007-2011,2@2011-2016,3@2016-
+Hyundai|Elantra|4@2006-2010,5@2010-2015,6@2015-2020,7@2020-
+Hyundai|Tucson|1@2004-2009,2@2009-2015,3@2015-2020,4@2020-
+Hyundai|Kona|1@2017-2023,2@2023-
+Kia|Picanto|1@2004-2011,2@2011-2017,3@2017-
+Kia|Rio|2@2005-2011,3@2011-2017,4@2017-
+Kia|Ceed|1@2006-2012,2@2012-2018,3@2018-
+Kia|Sportage|3@2010-2015,4@2015-2021,5@2021-
+Mercedes-Benz|A Serisi|W168@1997-2004,W169@2004-2012,W176@2012-2018,W177@2018-
+Mercedes-Benz|C Serisi|W202@1993-2000,W203@2000-2007,W204@2007-2014,W205@2014-2021,W206@2021-
+Mercedes-Benz|E Serisi|W210@1995-2002,W211@2002-2009,W212@2009-2016,W213@2016-2023,W214@2023-
+Mercedes-Benz|S Serisi|W140@1991-1998,W220@1998-2005,W221@2005-2013,W222@2013-2020,W223@2020-
+Mercedes-Benz|CLA|C117@2013-2019,C118@2019-
+Mercedes-Benz|GLA|X156@2013-2020,H247@2020-
+Mercedes-Benz|GLC|X253@2015-2022,X254@2022-
+BMW|1 Serisi|E87@2004-2011,F20@2011-2019,F40@2019-
+BMW|3 Serisi|E36@1990-1998,E46@1998-2005,E90@2005-2012,F30@2012-2019,G20@2019-
+BMW|5 Serisi|E39@1995-2003,E60@2003-2010,F10@2010-2017,G30@2017-2023,G60@2023-
+BMW|X1|E84@2009-2015,F48@2015-2022,U11@2022-
+BMW|X3|E83@2003-2010,F25@2010-2017,G01@2017-
+BMW|X5|E53@1999-2006,E70@2006-2013,F15@2013-2018,G05@2018-
+Audi|A1|8X@2010-2018,GB@2018-
+Audi|A3|8L@1996-2003,8P@2003-2012,8V@2012-2020,8Y@2020-
+Audi|A4|B5@1994-2000,B6@2000-2004,B7@2004-2008,B8@2008-2015,B9@2015-
+Audi|A5|8T@2007-2016,F5@2016-
+Audi|A6|C5@1997-2004,C6@2004-2011,C7@2011-2018,C8@2018-
+Audi|Q3|1@2011-2018,2@2018-
+Audi|Q5|8R@2008-2017,FY@2017-
+Dacia|Duster|1@2010-2018,2@2018-2024,3@2024-
+Dacia|Sandero|1@2007-2012,2@2012-2020,3@2020-
+Dacia|Logan|1@2004-2012,2@2012-2020,3@2020-
+Nissan|Micra|K12@2002-2010,K13@2010-2017,K14@2017-
+Nissan|Juke|F15@2010-2019,F16@2019-
+Nissan|Qashqai|J10@2007-2013,J11@2013-2021,J12@2021-
+Nissan|X-Trail|T30@2001-2007,T31@2007-2014,T32@2014-2021,T33@2021-
+Škoda|Fabia|1@1999-2007,2@2007-2014,3@2014-2021,4@2021-
+Škoda|Octavia|1@1996-2004,2@2004-2013,3@2013-2020,4@2020-
+Škoda|Superb|1@2001-2008,2@2008-2015,3@2015-2024,4@2024-
+Seat|Ibiza|3@2002-2008,4@2008-2017,5@2017-
+Seat|Leon|1@1999-2005,2@2005-2012,3@2012-2020,4@2020-
+Citroën|C3|1@2002-2009,2@2009-2016,3@2016-
+Citroën|C4|1@2004-2010,2@2010-2018,3@2020-
+Mazda|3|1@2003-2009,2@2009-2013,3@2013-2019,4@2019-
+Mazda|6|1@2002-2007,2@2007-2012,3@2012-
+Mazda|CX-5|1@2012-2017,2@2017-
+Volvo|S60|1@2000-2010,2@2010-2018,3@2018-
+Volvo|XC60|1@2008-2017,2@2017-
+Volvo|XC90|1@2002-2015,2@2015-
+Volvo|V40|1@1995-2004,2@2012-2019
+Suzuki|Swift|3@2004-2010,4@2010-2017,5@2017-
+Mini|Cooper|R50@2001-2006,R56@2006-2013,F56@2013-
+Porsche|911|996@1997-2004,997@2004-2011,991@2011-2019,992@2019-
+Porsche|Cayenne|955@2002-2010,958@2010-2017,9YA@2017-
+Land Rover|Discovery|3@2004-2009,4@2009-2016,5@2016-
+Land Rover|Evoque|1@2011-2019,2@2019-
+Jeep|Compass|1@2006-2017,2@2017-`.split('\n').forEach((ln) => { const [b, m, g] = ln.split('|'); (o[b] = o[b] || {})[m] = g.split(',').map((x) => { const [l, r] = x.split('@'), [a, z] = r.split('-'); return [l, +a, z ? +z : 9999]; }); }); return o; })();
+const genList = (b, m) => (GENS[b] && GENS[b][m]) || [];
+const genFor = (b, m, y) => { const n = +y, g = genList(b, m).find((x) => n >= x[1] && n < x[2]); return g ? g[0] : ''; };
+const genText = (x) => `${x[0]} (${x[1]}–${x[2] < 9999 ? x[2] : ''})`;
+const nextCar = (car, k, v) => {
+  if (k === 'brand') return { brand: v, model: '', year: car.year, gen: '' };
+  const g = k === 'gen' ? genList(car.brand, car.model).find((x) => genText(x) === v) : null, n = { ...car, [k]: k === 'gen' ? (g ? g[0] : v) : v };
+  if (k === 'model' || k === 'year') n.gen = genFor(n.brand, n.model, n.year);
+  return n;
+};
+const carName = (c) => `${c.model}${c.gen ? ' ' + c.gen : ''}`;
+const carOf = (v) => ({ brand: v.brand, model: v.model, year: v.year, vtype: v.vtype, gen: v.gen });
 const initGarage = (p) => (p && p.car && !p.vehicles ? { ...p, vehicles: [{ id: 'v0', ...carOf(p.car) }], vid: 'v0' } : p);
 const withVehicle = (p, v) => { const nv = { id: 'v' + Date.now(), ...v }; return { ...p, vehicles: [...(p.vehicles || []), nv], vid: nv.id, car: carOf(nv) }; };
 const pickVehicle = (p, id) => { const v = (p.vehicles || []).find((x) => x.id === id); return v ? { ...p, vid: id, car: carOf(v) } : p; };
@@ -424,6 +526,13 @@ const syncProfile = (p, trips) => {
 };
 
 // ---- Bileşenler ----
+// Marka logosu (telefonda gömülü, internetsiz çalışır). Logo yoksa null döner.
+const BrandLogo = ({ brand, size = 26, bare }) => LOGOS[brand] ? (bare ? <Image source={{ uri: 'data:image/png;base64,' + LOGOS[brand] }} style={{ width: size, height: size }} resizeMode="contain" /> :
+  <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
+    <Image source={{ uri: 'data:image/png;base64,' + LOGOS[brand] }} style={{ width: size * 0.82, height: size * 0.82 }} resizeMode="contain" />
+  </View>
+) : null;
+const VIcon = ({ v }) => (LOGOS[v.brand] ? <BrandLogo brand={v.brand} size={34} /> : v.vtype === 'moto' ? <MaterialCommunityIcons name="motorbike" size={26} color={C.accent} /> : <Ionicons name="car-sport" size={26} color={C.accent} />);
 const Grid = ({ children }) => <View style={s.grid}>{children}</View>;
 const Card = ({ icon, color, label, value, unit, wide, onPress }) => {
   const Wrap = onPress ? TouchableOpacity : View;
@@ -1069,7 +1178,7 @@ function Welcome({ existing, onDone }) {
   };
   const go = async () => {
     if (!car.brand || !car.model || !car.year) return AlertX.alert('Eksik bilgi', 'Marka, model ve yılı seç.');
-    const c = { brand: car.brand, model: car.model, year: +car.year, vtype: vt };
+    const c = { brand: car.brand, model: car.model, year: +car.year, vtype: vt, gen: car.gen || '' };
     if (existing) return onDone({ ...existing, car: c });
     const u = name.trim().toLowerCase();
     setBusy(true);
@@ -1114,16 +1223,17 @@ function Welcome({ existing, onDone }) {
           <Field label="Marka" value={car.brand} onPress={() => setPick('brand')} />
           <Field label="Model" value={car.model} off={!car.brand} onPress={() => setPick('model')} />
           <Field label="Yıl" value={car.year} onPress={() => setPick('year')} />
+          {genList(car.brand, car.model).length > 0 && <Field label="Nesil (isteğe bağlı)" value={car.gen} onPress={() => setPick('gen')} />}
           <TouchableOpacity style={s.btn} onPress={go} disabled={busy}><Text style={s.btnText}>{busy ? 'Kontrol ediliyor...' : 'Başla'}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => setStep(1)}><Text style={{ color: C.accent, textAlign: 'center', padding: 14 }}>Geri</Text></TouchableOpacity>
         </View>
       )}
       {pick && (
         <Picker
-          title={{ brand: 'Marka', model: 'Model', year: 'Yıl' }[pick]}
-          options={pick === 'brand' ? Object.keys(map).sort((a, b) => a.localeCompare(b, 'tr')) : pick === 'model' ? map[car.brand] || [] : YEARS}
+          title={{ brand: 'Marka', model: 'Model', year: 'Yıl', gen: 'Nesil' }[pick]}
+          options={pick === 'brand' ? Object.keys(map).sort((a, b) => a.localeCompare(b, 'tr')) : pick === 'model' ? map[car.brand] || [] : pick === 'gen' ? genList(car.brand, car.model).map(genText) : YEARS}
           onClose={() => setPick(null)}
-          onPick={(v) => { setCar(pick === 'brand' ? { brand: v, model: '', year: car.year } : { ...car, [pick]: v }); setPick(null); }}
+          onPick={(v) => { setCar(nextCar(car, pick, v)); setPick(null); }}
         />
       )}
     </ScrollView>
@@ -1390,7 +1500,7 @@ function LaunchSection({ runs }) {
   );
 }
 const TRIP_TAGS = ['İş', 'Tatil', 'Pist', 'Günlük', 'Gezi'];
-const MOVE_DAYS = 10; // sürüş bittikten sonra kaç gün içinde başka araca aktarılabilir
+const MOVE_DAYS = 3; // sürüş bittikten sonra kaç gün içinde başka araca aktarılabilir
 const canMove = (t) => Date.now() - (t.start + (t.duration || 0) * 1000) <= MOVE_DAYS * 864e5;
 const TAG_COL = { İş: '#5B5BE0', Tatil: '#FF9500', Pist: '#FF453A', Günlük: '#34C759', Gezi: '#BF5AF2' };
 function TagSheet({ title, cur, onPick, onClose }) {
@@ -1486,7 +1596,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={s.name}>{me.username}</Text>
-            <Text style={s.itemSub}>{me.car ? `${me.car.brand} ${me.car.model} · ${me.car.year}` : ''}</Text>
+            {me.car ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>{LOGOS[me.car.brand] ? <BrandLogo brand={me.car.brand} size={26} bare /> : null}<Text style={[s.itemSub, { marginTop: 0 }]}>{`${LOGOS[me.car.brand] ? '' : me.car.brand + ' '}${carName(me.car)} · ${me.car.year}`}</Text></View> : null}
           </View>
         </View>
       </View>
@@ -2209,14 +2319,14 @@ async function pushWidget(profile, trips) {
 const fmtD = (v) => { const x = v.replace(/\D/g, '').slice(0, 8); return x.length > 4 ? `${x.slice(0, 2)}.${x.slice(2, 4)}.${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}.${x.slice(2)}` : x; };
 
 function AddVehicle({ onAdd, onClose, init }) {
-  const [vt, setVt] = useState(init ? init.vtype || 'car' : 'car'), [car, setCar] = useState(init ? { brand: init.brand, model: init.model, year: String(init.year) } : { brand: '', model: '', year: '' }), [pick, setPick] = useState(null);
+  const [vt, setVt] = useState(init ? init.vtype || 'car' : 'car'), [car, setCar] = useState(init ? { brand: init.brand, model: init.model, year: String(init.year), gen: init.gen || genFor(init.brand, init.model, init.year) } : { brand: '', model: '', year: '' }), [pick, setPick] = useState(null);
   const map = vt === 'moto' ? MOTO_MAP : CAR_MAP;
   const Field = ({ label, value, onPress, off }) => (
     <TouchableOpacity style={[s.input, off && { opacity: 0.4 }]} onPress={off ? undefined : onPress}><Text style={{ color: value ? C.text : C.dim, fontSize: 17 }}>{value || label}</Text></TouchableOpacity>
   );
   const ok = () => {
     if (!car.brand || !car.model || !car.year) return AlertX.alert('Eksik bilgi', 'Marka, model ve yılı seç.');
-    onAdd({ brand: car.brand, model: car.model, year: +car.year, vtype: vt });
+    onAdd({ brand: car.brand, model: car.model, year: +car.year, vtype: vt, gen: car.gen || '' });
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -2227,15 +2337,16 @@ function AddVehicle({ onAdd, onClose, init }) {
           <Field label="Marka" value={car.brand} onPress={() => setPick('brand')} />
           <Field label="Model" value={car.model} off={!car.brand} onPress={() => setPick('model')} />
           <Field label="Yıl" value={car.year} onPress={() => setPick('year')} />
+          {genList(car.brand, car.model).length > 0 && <Field label="Nesil (isteğe bağlı)" value={car.gen} onPress={() => setPick('gen')} />}
           <TouchableOpacity style={s.btn} onPress={ok}><Text style={s.btnText}>{init ? 'Kaydet' : 'Ekle'}</Text></TouchableOpacity>
         </View>
       </View>
       {pick && (
         <Picker
-          title={{ brand: 'Marka', model: 'Model', year: 'Yıl' }[pick]}
-          options={pick === 'brand' ? Object.keys(map).sort((a, b) => a.localeCompare(b, 'tr')) : pick === 'model' ? map[car.brand] || [] : YEARS}
+          title={{ brand: 'Marka', model: 'Model', year: 'Yıl', gen: 'Nesil' }[pick]}
+          options={pick === 'brand' ? Object.keys(map).sort((a, b) => a.localeCompare(b, 'tr')) : pick === 'model' ? map[car.brand] || [] : pick === 'gen' ? genList(car.brand, car.model).map(genText) : YEARS}
           onClose={() => setPick(null)}
-          onPick={(v) => { setCar(pick === 'brand' ? { brand: v, model: '', year: car.year } : { ...car, [pick]: v }); setPick(null); }}
+          onPick={(v) => { setCar(nextCar(car, pick, v)); setPick(null); }}
         />
       )}
     </Modal>
@@ -2257,8 +2368,8 @@ function VehicleTab({ me, docs, setDocs, rem, setRem, garage = { vehicles: [], v
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12, marginHorizontal: -4 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 4 }}>
         {garage.vehicles.map((v) => (
           <TouchableOpacity key={v.id} style={[s.gCard, v.id === garage.vid && { borderColor: C.accent }]} onPress={() => onSelect && onSelect(v.id)} onLongPress={() => onRemove && onRemove(v.id)} delayLongPress={450}>
-            {v.vtype === 'moto' ? <MaterialCommunityIcons name="motorbike" size={26} color={C.accent} /> : <Ionicons name="car-sport" size={26} color={C.accent} />}
-            <Text style={s.itemTitle} numberOfLines={1}>{v.brand} {v.model}</Text>
+            <VIcon v={v} />
+            <Text style={s.itemTitle} numberOfLines={1}>{v.brand} {carName(v)}</Text>
             <Text style={s.itemSub}>{v.year}{v.id === garage.vid ? ' · seçili' : ''}</Text>
           </TouchableOpacity>
         ))}
@@ -2268,7 +2379,7 @@ function VehicleTab({ me, docs, setDocs, rem, setRem, garage = { vehicles: [], v
       </ScrollView>
       {me.car && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <Text style={[s.itemSub, { flex: 1 }]}>{me.car.brand} {me.car.model} · {me.car.year}</Text>
+          <Text style={[s.itemSub, { flex: 1 }]}>{me.car.brand} {carName(me.car)} · {me.car.year}</Text>
           <TouchableOpacity style={s.fpill} onPress={() => setEditOpen(true)}><Ionicons name="create-outline" size={16} color={C.text} /><Text style={s.navText}>Düzenle</Text></TouchableOpacity>
         </View>
       )}
@@ -4141,6 +4252,30 @@ function Detail({ t, onBack, onDelete, onUpdate, onTransfer }) {
   );
 }
 
+function VehicleAsk({ info, vehicles, onPick, onClose }) {
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end' }}>
+        <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '85%' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>Sürüş kaydedildi</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+          <Text style={s.itemSub}>{info.n > 1 ? `${info.n} sürüş` : 'Sürüş'} otomatik kaydedildi. Hangi araçla sürdün?</Text>
+          <ScrollView>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
+              {vehicles.map((v) => (
+                <TouchableOpacity key={v.id} style={[s.gCard, { width: '48%' }, v.id === info.cur && { borderColor: C.accent }]} onPress={() => onPick(v.id)}>
+                  <VIcon v={v} />
+                  <Text style={s.itemTitle} numberOfLines={1}>{v.brand} {carName(v)}</Text>
+                  <Text style={s.itemSub}>{v.year}{v.id === info.cur ? ' · kayıtlı' : ''}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </ScrollView>
+          <TouchableOpacity style={s.btn} onPress={onClose}><Text style={s.btnText}>Doğru</Text></TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 const NEWS_VERSION = 16;
 const NEWS = [
   { v: 16, kind: 'nearby', title: 'Profil fotoğrafın haritada', text: 'Hikayeler sekmesinde artık harf yerine sürücülerin profil fotoğrafları görünür. Konum yaklaşık 100 m hassasiyetle ve GPS ile alınır. İlçe / İl seçimi Ayarlar\'a taşındı (Hikaye kapsamı).' },
@@ -4204,7 +4339,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0), [undo, setUndo] = useState(null);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0), [undo, setUndo] = useState(null), [askVeh, setAskVeh] = useState(null);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -4323,10 +4458,8 @@ function AppInner({ ready }) {
       if (!made.length) { ND.ackTrips(ids); return []; }
       setTrips((p) => { const have = new Set(p.map((t) => t.id)), n = [...made.filter((t) => !have.has(t.id)), ...p].sort((a, b) => b.start - a.start); persistTrips(n).then((ok) => ok && ND.ackTrips(ids)); return n; });
       const vs = askRef.current.vehicles || [], cur = vs.find((v) => v.id === made[0].veh);
-      if (!quiet && askRef.current.on && vs.length > 1 && cur) { // araç hatırlatması
-        const ids = made.map((t) => t.id), nm = (v) => `${v.brand} ${v.model}`;
-        AlertX.alert('Sürüş kaydedildi', `${made.length > 1 ? made.length + ' sürüş' : 'Sürüş'} otomatik kaydedildi. Araç: ${nm(cur)}`, [...vs.filter((v) => v.id !== cur.id).slice(0, 4).map((v) => ({ text: `${nm(v)} aracına aktar`, onPress: () => askRef.current.move(ids, v.id) })), { text: 'Doğru' }]);
-      } else { setToast(`🚗 ${made.length} sürüş otomatik kaydedildi`); setTimeout(() => setToast(''), 2800); }
+      if (!quiet && askRef.current.on && vs.length > 1 && cur) setAskVeh({ ids: made.map((t) => t.id), cur: cur.id, n: made.length }); // araç hatırlatması
+      else { setToast(`🚗 ${made.length} sürüş otomatik kaydedildi`); setTimeout(() => setToast(''), 2800); }
       return made;
     } catch { return []; } finally { importing.current = false; }
   };
@@ -4743,6 +4876,7 @@ function AppInner({ ready }) {
         {tagAsk && <TagSheet title="Bu sürüş neydi?" cur={null} onPick={(g) => { if (g) updateTrip(tagAsk.id, { tag: g }); setShareTrip(tagAsk); setTagAsk(null); }} onClose={() => { setShareTrip(tagAsk); setTagAsk(null); }} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
         {settingsOpen && <SettingsModal prefs={prefs} setPrefs={setPrefs} autoCheck={autoUpd} username={profile.username} email={sess.user && sess.user.email} onSignOut={doSignOut} onDeleteAccount={doDeleteAccount} onClose={() => { setSettingsOpen(false); setAutoUpd(false); }} />}
+        {askVeh && <VehicleAsk info={askVeh} vehicles={vehicles} onPick={(id) => { if (id !== askVeh.cur) moveTrips(askVeh.ids, id); setAskVeh(null); }} onClose={() => setAskVeh(null)} />}
         {!!undo && <View style={s.toastW} pointerEvents="box-none"><View style={[s.toast, { flexDirection: 'row', alignItems: 'center', gap: 16 }]}><Text style={s.toastT}>{undo.text}</Text><TouchableOpacity onPress={undoMove} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}><Text style={[s.toastT, { color: C.accent, fontWeight: '800' }]}>Geri al</Text></TouchableOpacity></View></View>}
         {!!toast && <View style={s.toastW} pointerEvents="none"><View style={s.toast}><Text style={s.toastT}>{toast}</Text></View></View>}
         {news && <NewsSheet items={news} onClose={() => { AsyncStorage.setItem(NKEY, String(NEWS_VERSION)).catch(() => {}); setNews(null); }} />}
