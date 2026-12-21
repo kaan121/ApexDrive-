@@ -527,7 +527,8 @@ const syncProfile = (p, trips) => {
 
 // ---- Bileşenler ----
 // Marka logosu (telefonda gömülü, internetsiz çalışır). Logo yoksa null döner.
-const BrandLogo = ({ brand, size = 26, bare }) => LOGOS[brand] ? (bare ? <Image source={{ uri: 'data:image/png;base64,' + LOGOS[brand] }} style={{ width: size, height: size }} resizeMode="contain" /> :
+const WHITE_LOGOS = ['Audi', 'Citroën', 'Cupra', 'Dacia', 'Husqvarna', 'Kia', 'Nissan', 'Opel', 'Renault', 'Toyota', 'Volkswagen', 'Volvo', 'Škoda']; // koyu zeminde kaybolan koyu logolar: beyaza boyanır
+const BrandLogo = ({ brand, size = 26, bare, onDark }) => LOGOS[brand] ? (bare ? <Image source={{ uri: 'data:image/png;base64,' + LOGOS[brand] }} style={[{ width: size, height: size }, onDark && WHITE_LOGOS.includes(brand) && { tintColor: '#fff' }]} resizeMode="contain" /> :
   <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
     <Image source={{ uri: 'data:image/png;base64,' + LOGOS[brand] }} style={{ width: size * 0.82, height: size * 0.82 }} resizeMode="contain" />
   </View>
@@ -1596,7 +1597,7 @@ function Profile({ me, trips, terr, launches = [], onUpdate, onAvatar, onCover, 
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={s.name}>{me.username}</Text>
-            {me.car ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>{LOGOS[me.car.brand] ? <BrandLogo brand={me.car.brand} size={26} bare /> : null}<Text style={[s.itemSub, { marginTop: 0 }]}>{`${LOGOS[me.car.brand] ? '' : me.car.brand + ' '}${carName(me.car)} · ${me.car.year}`}</Text></View> : null}
+            {me.car ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>{LOGOS[me.car.brand] ? <BrandLogo brand={me.car.brand} size={26} bare onDark={!!me.cover || C.bg === DARK.bg} /> : null}<Text style={[s.itemSub, { marginTop: 0 }]}>{`${LOGOS[me.car.brand] ? '' : me.car.brand + ' '}${carName(me.car)} · ${me.car.year}`}</Text></View> : null}
           </View>
         </View>
       </View>
@@ -4815,7 +4816,7 @@ function AppInner({ ready }) {
         {covered && (
           <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 165 }}>
             <Image source={{ uri: profile.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.08" /><Stop offset="0.6" stopColor={C.bg} stopOpacity="0.2" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
+            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}><Defs><LinearGradient id="cvd" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.1" /><Stop offset="1" stopColor="#000" stopOpacity="0.6" /></LinearGradient><LinearGradient id="cvg" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#000" stopOpacity="0.08" /><Stop offset="0.6" stopColor={C.bg} stopOpacity="0.2" /><Stop offset="1" stopColor={C.bg} stopOpacity="1" /></LinearGradient></Defs><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvd)" /><Rect x="0" y="0" width="100%" height="100%" fill="url(#cvg)" /></Svg>
           </View>
         )}
         <View style={s.hdr}>
