@@ -2572,14 +2572,19 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
       onEdit(x.id, { photo: to });
     } catch { AlertX.alert('Fotoğraf eklenemedi', 'Galeri iznini kontrol et.'); }
   };
-  const rb = (ic, fn) => <TouchableOpacity onPress={fn} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#000A', alignItems: 'center', justifyContent: 'center' }}><Ionicons name={ic} size={19} color="#fff" /></TouchableOpacity>;
   const HH = 340;
+  const menu = (x) => AlertX.alert(`${x.brand} ${carName(x)}`, '', [
+    { text: x.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle', onPress: () => pickPhoto(x) },
+    { text: 'Aracı düzenle', onPress: () => setSheet('edit') },
+    { text: 'Aracı sil', style: 'destructive', onPress: () => onRemove(x.id) },
+    { text: 'Vazgeç', style: 'cancel' },
+  ]);
   const hero = (x) => {
     const st = stat(x), on = x.id === activeV, info = [x.year, x.fuel, st.cons != null ? `${st.cons.toFixed(1).replace('.', ',')} L/100 km` : null].filter(Boolean).join('  ·  ');
     const col = (border) => ({ flex: 1, paddingHorizontal: 16, ...(border ? { borderLeftWidth: 1, borderLeftColor: '#FFFFFF33' } : {}) });
     const sh = { textShadowColor: '#000C', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } };
     return (
-      <View key={x.id} style={{ width: W, height: HH, backgroundColor: '#0F1B2B', borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line }}>
+      <View key={x.id} style={{ width: W, height: HH, backgroundColor: '#0F1B2B' }}>
         {x.photo ? <Image source={{ uri: x.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : (
           <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', paddingBottom: 50 }]}>
             {LOGOS[x.brand] ? <BrandLogo brand={x.brand} size={120} /> : x.vtype === 'moto' ? <MaterialCommunityIcons name="motorbike" size={90} color="#FFFFFF55" /> : <Ionicons name="car-sport" size={90} color="#FFFFFF55" />}
@@ -2594,12 +2599,14 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
             </View>
             <Text style={[{ color: '#FFFFFFD9', fontSize: 13, marginTop: 6 }, sh]} numberOfLines={1}>{info}</Text>
           </View>
-          <TouchableOpacity disabled={on} onPress={() => onSelect(x.id)} style={{ borderWidth: 1, borderColor: on ? '#6EC7C799' : '#FFFFFF77', backgroundColor: on ? '#0007' : '#FFFFFF2A', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 6 }}>
-            <Text style={{ color: on ? '#8FE0E0' : '#fff', fontSize: 11, fontWeight: '700' }}>{on ? 'Sürüşte seçili' : 'Sürüşte kullan'}</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity disabled={on} onPress={() => onSelect(x.id)} style={{ borderWidth: 1, borderColor: on ? '#6EC7C799' : '#FFFFFF77', backgroundColor: on ? '#0007' : '#FFFFFF2A', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 6 }}>
+              <Text style={{ color: on ? '#8FE0E0' : '#fff', fontSize: 11, fontWeight: '700' }}>{on ? 'Sürüşte seçili' : 'Sürüşte kullan'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => menu(x)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#0008', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="ellipsis-horizontal" size={18} color="#fff" /></TouchableOpacity>
+          </View>
         </View>
-        <View style={{ position: 'absolute', right: 16, bottom: 104, flexDirection: 'row', gap: 8 }}>{rb('camera-outline', () => pickPhoto(x))}{rb('create-outline', () => setSheet('edit'))}{rb('trash-outline', () => onRemove(x.id))}</View>
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', paddingTop: 10, paddingBottom: 18 }}>
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', paddingTop: 10, paddingBottom: 30 }}>
           <TouchableOpacity style={col()} onPress={() => setSheet('odo')}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}><Text style={[{ color: '#C3D0E2', fontSize: 12 }, sh]}>Kilometre</Text><Ionicons name="create-outline" size={13} color="#C3D0E2" /></View>
             <Text style={[{ color: '#fff', fontSize: 19, fontWeight: '800', marginTop: 4 }, sh]} numberOfLines={1} adjustsFontSizeToFit>{st.odo != null ? Math.round(st.odo).toLocaleString('tr-TR') : 'Sayaç gir'}</Text>
@@ -2620,14 +2627,16 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
   const tools = [['⚙️', 'Atölye', () => setSheet('mods')], ['⛽', 'Yakıt / Şarj', () => openCare(v.id, 'fuel')], ['🧾', 'Masraflar', () => openCare(v.id, 'exp')], ['🔧', 'Bakım', () => openCare(v.id, 'maint')]];
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-      <Text style={[s.title, { paddingHorizontal: 20 }]}>Garajım</Text>
+      <Text style={[s.title, { paddingHorizontal: 20, marginBottom: 4 }]}>Garajım</Text>
+      <View>
       <ScrollView ref={ref} horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setIdx(Math.round(e.nativeEvent.contentOffset.x / W))}>
         {vehicles.map(hero)}
-        <TouchableOpacity style={{ width: W, height: HH, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }} onPress={() => setSheet('add')}>
+        <TouchableOpacity style={{ width: W, height: HH, alignItems: 'center', justifyContent: 'center' }} onPress={() => setSheet('add')}>
           <Ionicons name="add" size={44} color={C.accent} /><Text style={[s.itemTitle, { marginTop: 6 }]}>Araç ekle</Text><Text style={s.itemSub}>Araba veya motor</Text>
         </TouchableOpacity>
       </ScrollView>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 12 }}>{Array.from({ length: n + 1 }, (_, i) => <View key={i} style={{ width: i === idx ? 18 : 7, height: 7, borderRadius: 4, backgroundColor: i === idx ? C.accent : C.line }} />)}</View>
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 10, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>{Array.from({ length: n + 1 }, (_, i) => <View key={i} style={{ width: i === idx ? 18 : 7, height: 7, borderRadius: 4, backgroundColor: i === idx ? C.accent : '#FFFFFF66' }} />)}</View>
+      </View>
       {!atAdd && (
         <View style={{ paddingHorizontal: 20 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 22 }}>
@@ -4961,7 +4970,7 @@ function AppInner({ ready }) {
     });
     return () => sub.remove();
   }, []);
-  useEffect(() => { const sub = AppState.addEventListener('change', (x) => { if (x === 'active') { notifyUpdate(); if (driving) reflectDrive(); pollAuto(); importAuto(); } else persistDrive(true); }); return () => sub.remove(); }, []);
+  useEffect(() => { const sub = AppState.addEventListener('change', (x) => { if (x === 'active') { notifyUpdate(); if (driving) reflectDrive(); pollAuto(); importAuto(); if (ND && askRef.current.auto) ND.setEnabled(true, askRef.current.vid).catch(() => {}); } else persistDrive(true); }); return () => sub.remove(); }, []);
   useEffect(() => { AsyncStorage.getItem('@apexdrive_parkman').then((v) => v && setParkMan(JSON.parse(v))).catch(() => {}); }, []);
   useEffect(() => { AsyncStorage.getItem('@apexdrive_parkoff').then((v) => v && setParkOff(v)).catch(() => {}); }, []);
   useEffect(() => { AsyncStorage.getItem(LKEY).then((v) => v && setLaunches(JSON.parse(v))).catch(() => {}); }, []);
@@ -5003,7 +5012,7 @@ function AppInner({ ready }) {
   };
   const undoMove = () => { clearTimeout(undoT.current); setVeh(undo.prev); setUndo(null); };
   tripsRef.current = trips;
-  askRef.current = { on: prefs.autoAsk !== false, vehicles, move: moveTrips };
+  askRef.current = { on: prefs.autoAsk !== false, vehicles, move: moveTrips, auto: !!prefs.auto, vid: (profile && profile.vid) || 'v0' };
   const updateTrip = (id, patch) => setTrips((p) => { const n = p.map((t) => (t.id === id ? { ...t, ...patch } : t)); persistTrips(n); return n; });
   const del = (id) => { const n = trips.filter((t) => t.id !== id); setTrips(n); persistTrips(n); };
 
