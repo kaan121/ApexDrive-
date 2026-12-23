@@ -59,6 +59,7 @@ object Transitions {
     PendingIntent.getBroadcast(c, 0, Intent(c, TransitionReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
 
   fun register(c: Context, done: (Boolean) -> Unit = {}) {
+    Geo.ensure(c) // "araçta" haberi hiç gelmese bile park alanından çıkınca servis uyansın
     val types = listOf(ActivityTransition.ACTIVITY_TRANSITION_ENTER, ActivityTransition.ACTIVITY_TRANSITION_EXIT)
     val req = ActivityTransitionRequest(types.map {
       ActivityTransition.Builder().setActivityType(DetectedActivity.IN_VEHICLE).setActivityTransition(it).build()
@@ -100,7 +101,7 @@ class TransitionReceiver : BroadcastReceiver() {
 }
 
 // Servis durunca aracın durduğu yere 200 m'lik bir alan kurulur. Oradan çıkılınca servis hareket beklemeye geçer:
-// "araçta" olayı geç (60 sn'ye kadar) gelse bile ilk metreler kaçmasın diye.
+// "araçta" olayı geç (60 sn'ye kadar) gelse ya da hiç gelmese bile ilk metreler kaçmasın diye.
 object Geo {
   private fun pending(c: Context): PendingIntent =
     PendingIntent.getBroadcast(c, 1, Intent(c, GeofenceReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
@@ -119,6 +120,22 @@ object Geo {
     } catch (e: SecurityException) {}
   }
 
+  // Servis çalışmıyorken de (uygulama açılışı, telefon açılışı) bulunulan yere park alanı kurar
+  fun ensure(c: Context) {
+    if (DriveService.running || !Store.prefs(c).getBoolean("enabled", false)) return
+    try {
+      val src = com.google.android.gms.tasks.CancellationTokenSource()
+      LocationServices.getFusedLocationProviderClient(c)
+        .getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY, src.token)
+        .addOnSuccessListener { l ->
+          if (l != null && l.accuracy <= 300f && !DriveService.running) {
+            set(c, l.latitude, l.longitude)
+            Diag.add(c, "park alani kuruldu (" + l.accuracy.toInt() + " m dogruluk)") // TEŞHİS
+          }
+        }
+    } catch (e: SecurityException) {}
+  }
+
   fun clear(c: Context) {
     try { LocationServices.getGeofencingClient(c).removeGeofences(pending(c)) } catch (e: Exception) {}
   }
@@ -128,6 +145,7 @@ class GeofenceReceiver : BroadcastReceiver() {
   override fun onReceive(c: Context, i: Intent) {
     val ev = GeofencingEvent.fromIntent(i) ?: return
     if (ev.hasError() || ev.geofenceTransition != Geofence.GEOFENCE_TRANSITION_EXIT) return
+    Diag.add(c, "park alanindan cikildi (alan olayi geldi)") // TEŞHİS
     val p = Store.prefs(c)
     if (!p.getBoolean("enabled", false) || p.getBoolean("busy", false)) return
     Geo.clear(c)

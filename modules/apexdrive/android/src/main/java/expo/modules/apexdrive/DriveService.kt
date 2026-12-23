@@ -162,14 +162,23 @@ class DriveService : Service() {
     return START_STICKY
   }
 
-  // GPS ile hareketi doğrular: 3 iyi konumda art arda 11 km/s üstü hız ve düz çizgide ilerleme (10 konumda 30 m),
-  // ya da daha yavaşsa 30 konumda 80 m düz ilerleme. GPS kayması ileri geri zıpladığı için düz gidemez.
+  // GPS ile hareketi doğrular. Kayma, bir kez düz bir çizgide "kayıp" sahte hız üretebildiği için şartlar sıkı:
+  //  - hızlı yol: 8 iyi konumda art arda 11 km/s üstü hız, en az 15 sn süren kanıt ve son 10 konumda 30 m düz ilerleme
+  //  - yavaş yol: 30 konumda 80 m düz ilerleme ve son 10 konumda hâlâ 15 m ilerleme (hareket sürüyor olmalı)
+  // Fiziksel olarak mümkün olmayan hız (200 km/s üstü) ya da konumlar arası ani hız sıçraması görülürse kanıt sıfırlanır.
   private fun checkVerify(l: Location): Boolean {
     if (l.accuracy > 30f) return false
+    val p = vwin.lastOrNull()
+    if ((l.hasSpeed() && l.speed > 55f) || (p != null && l.hasSpeed() && p.hasSpeed() && (l.time - p.time) in 1L..2500L && Math.abs(l.speed - p.speed) > 6f)) {
+      vwin.clear()
+      goodRun = 0
+      return false
+    }
     vwin.addLast(l)
     while (vwin.size > 30) vwin.removeFirst()
     if (l.hasSpeed() && l.speed >= 3.05f) goodRun++ else goodRun = 0
-    return (goodRun >= 3 && straight(30f, 10)) || straight(80f, 30)
+    val span = l.time - vwin.first().time
+    return (goodRun >= 8 && span >= 15000L && straight(30f, 10)) || (straight(80f, 30) && straight(15f, 10))
   }
 
   // Son n konum düz bir çizgide mi? Yer değiştirme, katedilen yolun en az %70'i olmalı
@@ -297,7 +306,9 @@ class DriveService : Service() {
     out = null
     Store.prefs(this).edit().putBoolean("rec", false).apply()
     val l = lastLoc
-    if (l != null && Store.prefs(this).getBoolean("enabled", false)) Geo.set(this, l.latitude, l.longitude) // aracın durduğu yerden çıkılınca yeniden haber ver
+    val on = Store.prefs(this).getBoolean("enabled", false)
+    if (l != null && on) Geo.set(this, l.latitude, l.longitude) // aracın durduğu yerden çıkılınca yeniden haber ver
+    else if (on) Geo.ensure(applicationContext)
     super.onDestroy()
   }
 
