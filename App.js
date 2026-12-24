@@ -253,13 +253,22 @@ async function noteVehicle(vid) {
 async function vehAt(ts, fallback) {
   try { let v = null; for (const e of JSON.parse((await AsyncStorage.getItem(VLOG)) || '[]')) if (e.t <= ts) v = e.v; return v || fallback; } catch { return fallback; }
 }
-function tripFromPoints(ps, veh) {
+// Kayıt, araç durduktan 5 dk sonra biter ve başta 2 dk'lık tampon taşır: baştaki/sondaki hareketsiz noktalar süreye ve durma süresine girmesin
+function trimIdle(ps) {
+  const mv = (p) => p[3] >= 1.5 || p[3] < 0; // hız bilinmiyorsa (-1) hareketli sayılır, yanlışlıkla kesilmesin
+  const a = ps.findIndex(mv);
+  let b = -1;
+  for (let i = ps.length - 1; i >= 0; i--) if (mv(ps[i])) { b = i; break; }
+  return a < 0 || b < a ? ps : ps.slice(Math.max(0, a - 5), Math.min(ps.length, b + 6));
+}
+function tripFromPoints(ps0, veh) {
+  const ps = ps0 && ps0.length > 1 ? trimIdle(ps0) : ps0;
   if (!ps || ps.length < 2) { ND.addLog(`iceri aktarildi: ${ps ? ps.length : 0} nokta, cok kisa -> elendi`).catch(() => {}); return null; } // TEŞHİS
   const d = replayPoints(ps, veh);
   d.savedAt = ps[ps.length - 1][0];
   const net = d.route.length > 1 ? hav(d.route[0], d.route[d.route.length - 1]) : 0; // başlangıç-bitiş düz mesafe (km)
   const ok = d.dist >= 0.3 && d.max >= 20 && !(d.dist < 2 && net < 0.4); // GPS kayması: yerinde dururken oluşan, kendi etrafında dönen ya da kısa süre kayan sahte sürüşler atılır
-  ND.addLog(`iceri aktarildi: ${ps.length} nokta, ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0}, duz ${Math.round(net * 1000)} m -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
+  ND.addLog(`iceri aktarildi: ${ps.length} nokta (${ps0.length - ps.length} bosta kirpildi), ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0}, duz ${Math.round(net * 1000)} m -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
   return ok ? buildTrip(d, true) : null;
 }
 
@@ -987,7 +996,7 @@ function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 110 }} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>{{ maint: 'Bakım', fuel: 'Yakıt / Şarj', exp: 'Masraflar' }[tab]}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
           <Text style={s.itemSub}>{vehicle ? `${vehicle.brand} ${vehicle.model}` : ''}</Text>
           {tab === 'maint' && (
@@ -1016,12 +1025,10 @@ function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
                   </View>
                 );
               })}
-              <TouchableOpacity style={s.btn} onPress={() => setMf({})}><Text style={s.btnText}>Bakım ekle</Text></TouchableOpacity>
             </View>
           )}
           {tab === 'fuel' && (
             <View style={{ marginTop: 14 }}>
-              <TouchableOpacity style={[s.btn, { marginTop: 0, marginBottom: 12 }]} onPress={() => setForm({ t: 'fuel', liters: '', price: '', km: '', full: true })}><Text style={s.btnText}>Yakıt ekle</Text></TouchableOpacity>
               <Grid>
                 <Card icon="cash" color="#34C759" label="Toplam harcama" value={fmtMoney(totalCost)} />
                 <Card icon="water" color={C.accent} label="Toplam yakıt" value={totalL.toFixed(0)} unit="L" />
@@ -1062,10 +1069,14 @@ function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
                   ))}
                 </View>
               ))}
-              <TouchableOpacity style={s.btn} onPress={() => setForm({ t: 'exp', cat: EXP_CATS[0], amount: '', note: '', date: '' })}><Text style={s.btnText}>Masraf ekle</Text></TouchableOpacity>
             </View>
           )}
         </ScrollView>
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, alignItems: 'center' }}>
+          <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 30, paddingVertical: 14, paddingHorizontal: 26, elevation: 6 }} onPress={() => (tab === 'maint' ? setMf({}) : setForm(tab === 'fuel' ? { t: 'fuel', liters: '', price: '', km: '', full: true } : { t: 'exp', cat: EXP_CATS[0], amount: '', note: '', date: '' }))}>
+            <Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>{{ maint: 'Bakım ekle', fuel: 'Yakıt ekle', exp: 'Masraf ekle' }[tab]}</Text>
+          </TouchableOpacity>
+        </View>
         {mf && <MaintForm init={mf.id ? mf : null} odoNow={odoNow} onSave={(rec) => { save(putMaint(d, rec)); setMf(null); }} onClose={() => setMf(null)} />}
         {view && (() => { const vm = d.maint.find((x) => x.id === view.id); return vm ? <Gallery items={(vm.photos || []).map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
         {form && (
@@ -2504,11 +2515,10 @@ function ModsScreen({ d, name, onSave, onClose }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 110 }} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Atölye</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
           <Text style={s.itemSub}>{name} · takılan modifiyeler</Text>
           {mods.length > 0 && <Text style={[s.itemTitle, { marginTop: 10 }]}>Toplam: {fmtMoney(total)}</Text>}
-          <TouchableOpacity style={s.btn} onPress={() => setForm({ name: '', cost: '', date: '', note: '' })}><Text style={s.btnText}>Modifiye ekle</Text></TouchableOpacity>
           {mods.length === 0 && <Text style={s.hint}>Henüz modifiye eklemedin. Jant, egzoz, süspansiyon, ses sistemi gibi sonradan taktıklarını buraya yaz.</Text>}
           <View style={{ marginTop: 14 }}>
             {mods.map((x) => (
@@ -2523,6 +2533,11 @@ function ModsScreen({ d, name, onSave, onClose }) {
             ))}
           </View>
         </ScrollView>
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, alignItems: 'center' }}>
+          <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 30, paddingVertical: 14, paddingHorizontal: 26, elevation: 6 }} onPress={() => setForm({ name: '', cost: '', date: '', note: '' })}>
+            <Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>Modifiye ekle</Text>
+          </TouchableOpacity>
+        </View>
         {form && (
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
@@ -2541,9 +2556,26 @@ function ModsScreen({ d, name, onSave, onClose }) {
     </Modal>
   );
 }
+function Popover({ a, items, onClose }) {
+  const SW = Dimensions.get('window').width;
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <View style={{ flex: 1 }}>
+        <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={{ position: 'absolute', top: a.y + a.h + 6, left: Math.max(12, Math.min(a.x + a.w - 230, SW - 242)), width: 230, backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, paddingVertical: 6, elevation: 8 }}>
+          {items.map(([ic, l, fn, col]) => (
+            <TouchableOpacity key={l} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 16 }} onPress={() => { onClose(); setTimeout(fn, 250); }}>
+              <Ionicons name={ic} size={20} color={col || C.text} /><Text style={[s.itemTitle, col && { color: col }]}>{l}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+    </Modal>
+  );
+}
 function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDocsBy, rem, setRem, onSelect, onAdd, onEdit, onRemove, openCare }) {
   const W = Dimensions.get('window').width, n = vehicles.length, ref = useRef(null);
-  const [idx, setIdx] = useState(Math.max(0, vehicles.findIndex((x) => x.id === activeV))), [sheet, setSheet] = useState(null), [mEdit, setMEdit] = useState(null);
+  const [idx, setIdx] = useState(Math.max(0, vehicles.findIndex((x) => x.id === activeV))), [sheet, setSheet] = useState(null), [mEdit, setMEdit] = useState(null), [pop, setPop] = useState(null), mref = useRef({});
   useEffect(() => {
     const i = Math.max(0, vehicles.findIndex((x) => x.id === activeV));
     setIdx(i);
@@ -2573,12 +2605,6 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
     } catch { AlertX.alert('Fotoğraf eklenemedi', 'Galeri iznini kontrol et.'); }
   };
   const HH = 340;
-  const menu = (x) => AlertX.alert(`${x.brand} ${carName(x)}`, '', [
-    { text: x.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle', onPress: () => pickPhoto(x) },
-    { text: 'Aracı düzenle', onPress: () => setSheet('edit') },
-    { text: 'Aracı sil', style: 'destructive', onPress: () => onRemove(x.id) },
-    { text: 'Vazgeç', style: 'cancel' },
-  ]);
   const hero = (x) => {
     const st = stat(x), on = x.id === activeV, info = [x.year, x.fuel, st.cons != null ? `${st.cons.toFixed(1).replace('.', ',')} L/100 km` : null].filter(Boolean).join('  ·  ');
     const col = (border) => ({ flex: 1, paddingHorizontal: 16, ...(border ? { borderLeftWidth: 1, borderLeftColor: '#FFFFFF33' } : {}) });
@@ -2603,7 +2629,9 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
             <TouchableOpacity disabled={on} onPress={() => onSelect(x.id)} style={{ borderWidth: 1, borderColor: on ? '#6EC7C799' : '#FFFFFF77', backgroundColor: on ? '#0007' : '#FFFFFF2A', borderRadius: 20, paddingHorizontal: 11, paddingVertical: 6 }}>
               <Text style={{ color: on ? '#8FE0E0' : '#fff', fontSize: 11, fontWeight: '700' }}>{on ? 'Sürüşte seçili' : 'Sürüşte kullan'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => menu(x)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#0008', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="ellipsis-horizontal" size={18} color="#fff" /></TouchableOpacity>
+            <View ref={(r) => { mref.current[x.id] = r; }} collapsable={false}>
+              <TouchableOpacity onPress={() => mref.current[x.id] && mref.current[x.id].measureInWindow((px, py, w, h) => setPop({ x: px, y: py, w, h, v: x }))} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#0008', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="ellipsis-horizontal" size={18} color="#fff" /></TouchableOpacity>
+            </View>
           </View>
         </View>
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', paddingTop: 10, paddingBottom: 30 }}>
@@ -2639,7 +2667,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
       </View>
       {!atAdd && (
         <View style={{ paddingHorizontal: 20 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 22 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 4 }}>
             {tools.map(([e, l, fn]) => (
               <TouchableOpacity key={l} style={{ alignItems: 'center', width: 82 }} onPress={fn} disabled={!ready}>
                 <Text style={{ fontSize: 38 }}>{e}</Text>
@@ -2647,7 +2675,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
               </TouchableOpacity>
             ))}
           </View>
-          <Text style={[s.sec, { marginTop: 28 }]}>Yaklaşanlar</Text>
+          <Text style={[s.sec, { marginTop: 12 }]}>Yaklaşanlar</Text>
           <TouchableOpacity disabled={!ready} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 18, minHeight: 110 }} onPress={() => { if (nx) setSheet('maint'); else { setMEdit(null); setSheet('mform'); } }}>
             <View style={{ flex: 1 }}>
               <Text style={s.itemSub}>Sıradaki bakım</Text>
@@ -2659,6 +2687,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
           </TouchableOpacity>
         </View>
       )}
+      {pop && <Popover a={pop} onClose={() => setPop(null)} items={[['camera-outline', pop.v.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle', () => pickPhoto(pop.v)], ['create-outline', 'Aracı düzenle', () => setSheet('edit')], ['trash-outline', 'Aracı sil', () => onRemove(pop.v.id), '#FF453A']]} />}
       {sheet === 'odo' && ready && <OdoSheet init={S.odo} onSave={(km) => { saveCare(v.id, { ...S.d, odo: { km, at: S.driven } }); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'docs' && <DocsSheet docs={S.docs} setDocs={(d) => setDocsBy((p) => ({ ...p, [v.id]: d }))} rem={rem} setRem={setRem} onClose={() => setSheet(null)} />}
       {sheet === 'maint' && nx && (
