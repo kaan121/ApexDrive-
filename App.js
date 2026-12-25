@@ -931,7 +931,16 @@ function AchvScreen({ badges, got, trips, onClose }) {
 
 // ---- Bakım takibi ve yakıt / maliyet kaydı (araç başına, telefonda saklanır) ----
 const EXP_CATS = ['Otopark', 'Yıkama', 'Lastik', 'Otoyol', 'Ceza', 'Diğer'];
-const MAINT_TPL = [['Yağ değişimi', 10000, 12], ['Periyodik bakım', 15000, 12], ['Lastik değişimi', 40000, 48], ['Fren balatası', 30000, 0], ['Hava filtresi', 20000, 12], ['Akü', 0, 48], ['Triger seti', 90000, 60]];
+const MAINT_TPL = [
+  ['Yağ değişimi', 10000, 12, 'motor'], ['Yağ filtresi', 10000, 12, 'motor'], ['Hava filtresi', 20000, 12, 'motor'], ['Yakıt filtresi', 30000, 24, 'motor'], ['Buji', 40000, 48, 'motor'], ['Triger seti', 90000, 60, 'motor'],
+  ['Lastik değişimi', 40000, 48, 'lastik'], ['Lastik rotasyonu', 10000, 6, 'lastik'], ['Rot-balans', 20000, 12, 'lastik'], ['Mevsimlik lastik değişimi', 0, 6, 'lastik'],
+  ['Ön balata', 30000, 0, 'fren'], ['Arka balata', 40000, 0, 'fren'], ['Fren diski', 60000, 0, 'fren'], ['Fren hidroliği', 0, 24, 'fren'],
+  ['Akü', 0, 48, 'elektrik'], ['Far ampulü', 0, 0, 'elektrik'],
+  ['Amortisör', 80000, 0, 'susp'], ['Yay', 0, 0, 'susp'], ['Rotil / burç', 60000, 0, 'susp'], ['Düzen ayarı', 20000, 12, 'susp'],
+  ['Şanzıman yağı', 60000, 48, 'sanziman'], ['Debriyaj seti', 100000, 0, 'sanziman'],
+  ['Klima gazı', 0, 24, 'klima'], ['Polen filtresi', 15000, 12, 'klima'], ['Antifriz', 0, 24, 'klima'], ['Radyatör bakımı', 0, 0, 'klima'],
+  ['Periyodik bakım', 15000, 12, 'servis'], ['Genel kontrol', 0, 12, 'servis'],
+];
 const toNum = (x) => { const v = parseFloat(String(x).replace(',', '.')); return isFinite(v) ? v : null; };
 const monthsLater = (ts, m) => { const x = new Date(ts); x.setMonth(x.getMonth() + m); return x; };
 const fmtMoney = (x) => `${Math.round(x || 0).toLocaleString('tr-TR')} ₺`;
@@ -943,7 +952,7 @@ const mStatus = (m, odo) => {
   return { kmLeft, daysLeft, col: bad ? '#FF453A' : soon ? C.warn : '#34C759' };
 };
 function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
-  const [form, setForm] = useState(null), [mf, setMf] = useState(null), [view, setView] = useState(null), kb = useKbd();
+  const [form, setForm] = useState(null), kb = useKbd();
   const d = (all && all[vid]) || { odo: null, maint: [], fuel: [] };
   const save = (nd) => onSave(vid, nd);
   const odoNow = careOdo(d, driven);
@@ -968,18 +977,7 @@ function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
     }
     setForm(null);
   };
-  const done = (m) => save(doneMaint(d, m, odoNow));
-  const addPhoto = async (m) => {
-    try {
-      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsMultipleSelection: true, selectionLimit: 5 });
-      if (r.canceled) return;
-      const added = [];
-      for (const a of r.assets) { const to = FileSystem.documentDirectory + `care_${Date.now()}_${added.length}.jpg`; await FileSystem.copyAsync({ from: a.uri, to }); added.push(to); }
-      save({ ...d, maint: d.maint.map((x) => (x.id === m.id ? { ...x, photos: [...(x.photos || []), ...added] } : x)) });
-    } catch { AlertX.alert('Fotoğraf eklenemedi', 'Galeri iznini kontrol et.'); }
-  };
-  const delPhoto = (m, u) => { save({ ...d, maint: d.maint.map((x) => (x.id === m.id ? { ...x, photos: (x.photos || []).filter((p) => p !== u) } : x)) }); FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {}); };
-  const del = (kind, id) => AlertX.alert('Kayıt silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { if (kind === 'maint') ((d.maint.find((x) => x.id === id) || {}).photos || []).forEach((u) => FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {})); save({ ...d, [kind]: d[kind].filter((x) => x.id !== id) }); } }]);
+  const del = (kind, id) => AlertX.alert('Kayıt silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => save({ ...d, [kind]: d[kind].filter((x) => x.id !== id) }) }]);
   const fuel = [...d.fuel].sort((a, b) => a.t - b.t);
   const totalCost = fuel.reduce((a, f) => a + f.price, 0), totalL = fuel.reduce((a, f) => a + f.liters, 0);
   const fulls = fuel.filter((f) => f.full && f.km != null);
@@ -997,36 +995,8 @@ function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 110 }} keyboardShouldPersistTaps="handled">
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>{{ maint: 'Bakım', fuel: 'Yakıt / Şarj', exp: 'Masraflar' }[tab]}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>{{ fuel: 'Yakıt / Şarj', exp: 'Masraflar' }[tab]}</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
           <Text style={s.itemSub}>{vehicle ? `${vehicle.brand} ${vehicle.model}` : ''}</Text>
-          {tab === 'maint' && (
-            <View style={{ marginTop: 14 }}>
-              {d.maint.length === 0 && <Text style={s.hint}>Henüz bakım eklemedin.</Text>}
-              {d.maint.map((m) => {
-                const st = mStatus(m, odoNow);
-                const parts = [st.kmLeft != null ? (st.kmLeft > 0 ? `${Math.round(st.kmLeft)} km kaldı` : `${Math.round(-st.kmLeft)} km geçti`) : null, st.daysLeft != null ? (st.daysLeft > 0 ? `${st.daysLeft} gün kaldı` : `${-st.daysLeft} gün geçti`) : null].filter(Boolean);
-                return (
-                  <View key={m.id} style={[s.item, { borderLeftWidth: 4, borderLeftColor: st.col }]}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <View style={{ flex: 1 }}><Text style={s.itemTitle}>{m.name}</Text><Text style={[s.itemSub, { color: st.col, fontWeight: '700' }]}>{parts.join(' · ') || 'Takip ediliyor'}</Text></View>
-                      <TouchableOpacity onPress={() => setMf(m)} style={{ padding: 8 }}><Ionicons name="create-outline" size={20} color={C.dim} /></TouchableOpacity>
-                      <TouchableOpacity onPress={() => del('maint', m.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
-                    </View>
-                    <Text style={s.itemSub}>Son yapılan: {fmtOut(new Date(m.ldate))}{m.lkm != null ? ` · ${Math.round(m.lkm).toLocaleString('tr-TR')} km` : ''}</Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                      <TouchableOpacity style={s.fpill} onPress={() => done(m)}><Ionicons name="checkmark-circle" size={16} color={C.text} /><Text style={s.navText}>Yapıldı</Text></TouchableOpacity>
-                      <TouchableOpacity style={s.fpill} onPress={() => addPhoto(m)}><Ionicons name="camera-outline" size={16} color={C.text} /><Text style={s.navText}>Fatura / fiş</Text></TouchableOpacity>
-                    </View>
-                    {(m.photos || []).length > 0 && (
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                        {m.photos.map((u, i) => <TouchableOpacity key={u} onPress={() => setView({ id: m.id, i })}><Image source={{ uri: u }} style={{ width: 54, height: 54, borderRadius: 10 }} /></TouchableOpacity>)}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          )}
           {tab === 'fuel' && (
             <View style={{ marginTop: 14 }}>
               <Grid>
@@ -1073,12 +1043,10 @@ function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
           )}
         </ScrollView>
         <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, alignItems: 'center' }}>
-          <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 30, paddingVertical: 14, paddingHorizontal: 26, elevation: 6 }} onPress={() => (tab === 'maint' ? setMf({}) : setForm(tab === 'fuel' ? { t: 'fuel', liters: '', price: '', km: '', full: true } : { t: 'exp', cat: EXP_CATS[0], amount: '', note: '', date: '' }))}>
-            <Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>{{ maint: 'Bakım ekle', fuel: 'Yakıt ekle', exp: 'Masraf ekle' }[tab]}</Text>
+          <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 30, paddingVertical: 14, paddingHorizontal: 26, elevation: 6 }} onPress={() => setForm(tab === 'fuel' ? { t: 'fuel', liters: '', price: '', km: '', full: true } : { t: 'exp', cat: EXP_CATS[0], amount: '', note: '', date: '' })}>
+            <Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>{{ fuel: 'Yakıt ekle', exp: 'Masraf ekle' }[tab]}</Text>
           </TouchableOpacity>
         </View>
-        {mf && <MaintForm init={mf.id ? mf : null} odoNow={odoNow} onSave={(rec) => { save(putMaint(d, rec)); setMf(null); }} onClose={() => setMf(null)} />}
-        {view && (() => { const vm = d.maint.find((x) => x.id === view.id); return vm ? <Gallery items={(vm.photos || []).map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
         {form && (
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
@@ -2340,9 +2308,9 @@ function AddVehicle({ onAdd, onClose, init }) {
 const SHORT = { sigorta: 'Sigorta', kasko: 'Kasko', vize: 'Vize' };
 const FUELS = ['Benzin', 'Dizel', 'LPG', 'Hibrit', 'Elektrik'];
 const putMaint = (d, rec) => ({ ...d, maint: d.maint.some((x) => x.id === rec.id) ? d.maint.map((x) => (x.id === rec.id ? { ...x, ...rec } : x)) : [...d.maint, rec] });
-function MaintForm({ init, odoNow, onSave, onClose }) {
+function MaintForm({ init, cat, odoNow, onSave, onClose }) {
   const kb = useKbd(), [pickName, setPickName] = useState(false);
-  const [f, setF] = useState(init ? { name: init.name, ikm: init.ikm ? String(init.ikm) : '', imo: init.imo ? String(init.imo) : '', lkm: init.lkm != null ? String(Math.round(init.lkm)) : '', ldate: fmtOut(new Date(init.ldate)) } : { name: '', ikm: '', imo: '', lkm: '', ldate: '' });
+  const [f, setF] = useState(init ? { name: init.name, ikm: init.ikm ? String(init.ikm) : '', imo: init.imo ? String(init.imo) : '', lkm: init.lkm != null ? String(Math.round(init.lkm)) : '', ldate: fmtOut(new Date(init.ldate)) } : { name: '', ikm: '', imo: '', lkm: '', ldate: '', cost: '' });
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const submit = () => {
     const name = f.name.trim(), ikm = toNum(f.ikm) || 0, imo = toNum(f.imo) || 0;
@@ -2351,7 +2319,7 @@ function MaintForm({ init, odoNow, onSave, onClose }) {
     if (ikm > 0 && lkm == null) return AlertX.alert('Kilometre gerekli', 'Önce garajdan "Kilometre" değerini gir ya da son yapıldığı kilometreyi yaz.');
     const ld = f.ldate ? parseDate(f.ldate) : new Date();
     if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
-    onSave({ id: init ? init.id : 'm' + Date.now(), name, ikm, imo, lkm, ldate: ld.getTime() });
+    onSave({ id: init ? init.id : 'm' + Date.now(), name, ikm, imo, lkm, ldate: ld.getTime(), ...(init ? {} : { cat, hist: toNum(f.cost) > 0 ? [{ t: ld.getTime(), cost: toNum(f.cost) }] : [] }) });
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -2364,16 +2332,17 @@ function MaintForm({ init, odoNow, onSave, onClose }) {
             <TextInput style={[s.input, { marginTop: 10 }]} value={f.imo} onChangeText={(v) => set('imo', v.replace(/\D/g, ''))} placeholder="Kaç ayda bir? (boş bırakabilirsin)" placeholderTextColor={C.dim} keyboardType="number-pad" />
             <TextInput style={[s.input, { marginTop: 10 }]} value={f.lkm} onChangeText={(v) => set('lkm', v.replace(/\D/g, ''))} placeholder={`Son yapıldığı km (boşsa ${odoNow != null ? Math.round(odoNow) : '—'})`} placeholderTextColor={C.dim} keyboardType="number-pad" />
             <TextInput style={[s.input, { marginTop: 10 }]} value={f.ldate} onChangeText={(v) => set('ldate', fmtD(v))} placeholder="Son yapıldığı tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
+            {!init && <TextInput style={[s.input, { marginTop: 10 }]} value={f.cost} onChangeText={(v) => set('cost', v)} placeholder="Tutar (₺, isteğe bağlı)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />}
             <TouchableOpacity style={s.btn} onPress={submit}><Text style={s.btnText}>Kaydet</Text></TouchableOpacity>
           </ScrollView>
         </View>
       </View>
-      {pickName && <Picker title="Bakım adı" options={MAINT_TPL.map((x) => x[0])} onClose={() => setPickName(false)} onPick={(v) => { const i = MAINT_TPL.findIndex((x) => x[0] === v); setF((p) => ({ ...p, name: v, ...(i >= 0 && !init ? { ikm: MAINT_TPL[i][1] ? String(MAINT_TPL[i][1]) : '', imo: MAINT_TPL[i][2] ? String(MAINT_TPL[i][2]) : '' } : {}) })); setPickName(false); }} />}
+      {pickName && <Picker title="Bakım adı" options={MAINT_TPL.filter((x) => !cat || x[3] === cat).map((x) => x[0])} onClose={() => setPickName(false)} onPick={(v) => { const i = MAINT_TPL.findIndex((x) => x[0] === v); setF((p) => ({ ...p, name: v, ...(i >= 0 && !init ? { ikm: MAINT_TPL[i][1] ? String(MAINT_TPL[i][1]) : '', imo: MAINT_TPL[i][2] ? String(MAINT_TPL[i][2]) : '' } : {}) })); setPickName(false); }} />}
     </Modal>
   );
 }
 const careOdo = (d, driven) => (d && d.odo ? d.odo.km + Math.max(0, driven - d.odo.at) : null);
-const doneMaint = (d, m, odo) => ({ ...d, maint: d.maint.map((x) => (x.id === m.id ? { ...x, lkm: odo ?? x.lkm, ldate: Date.now() } : x)) });
+const doneMaint = (d, m, odo, cost) => ({ ...d, maint: d.maint.map((x) => (x.id === m.id ? { ...x, lkm: odo ?? x.lkm, ldate: Date.now(), ...(cost > 0 ? { hist: [...(x.hist || []), { t: Date.now(), cost }] } : {}) } : x)) });
 const nextMaint = (d, odo) => {
   let w = null;
   ((d && d.maint) || []).forEach((m) => {
@@ -2500,54 +2469,177 @@ function DocsSheet({ docs, setDocs, rem, setRem, onClose }) {
     </Modal>
   );
 }
-function ModsScreen({ d, name, onSave, onClose }) {
-  const kb = useKbd(), [form, setForm] = useState(null), mods = [...(d.mods || [])].sort((a, b) => b.t - a.t), total = mods.reduce((a, x) => a + (x.cost || 0), 0);
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const submit = () => {
-    const nm = form.name.trim(), ld = form.date ? parseDate(form.date) : new Date();
+const WS_CATS = [
+  ['motor', 'Motor ve bakım', 'Motor yağı · Yağ filtresi', 'engine', '#8FB4D9', true],
+  ['lastik', 'Jant ve lastik', 'Lastik seti ekle', 'tire', '#B8C4D0', true],
+  ['fren', 'Fren sistemi', 'Ön balata · Arka balata', 'car-brake-abs', '#E5575A', true],
+  ['elektrik', 'Elektrik', 'Akü · Far', 'car-battery', '#4FA3FF', false],
+  ['susp', 'Süspansiyon', 'Amortisör · Yay', 'sine-wave', '#FFB02E', true],
+  ['sanziman', 'Şanzıman', 'Şanzıman yağı · Debriyaj', 'car-shift-pattern', '#C0C7D1', false],
+  ['klima', 'Klima ve soğutma', 'Radyatör · Antifriz', 'fan', '#4FD1C5', false],
+  ['servis', 'Servis ve onarım', 'Periyodik bakım · Genel kontrol', 'tools', '#FF9500', false],
+];
+const WS_OTHER = ['diger', 'Diğer', 'Bu bölümlerin dışındakiler', 'dots-horizontal-circle-outline', '#9A9AA3', true];
+// Kategori kaydedilmemiş eski kayıtlar adından tahmin edilir
+const catGuess = (name) => {
+  const n = String(name || '').toLocaleLowerCase('tr'), has = (...a) => a.some((x) => n.includes(x));
+  if (has('lastik', 'jant', 'balans', 'rot ')) return 'lastik';
+  if (has('fren', 'balata', 'disk')) return 'fren';
+  if (has('akü', 'far ', 'ampul', 'alternatör', 'marş', 'bobin')) return 'elektrik';
+  if (has('amortisör', 'yay', 'rotil', 'burç', 'süspansiyon', 'salıncak', 'düzen')) return 'susp';
+  if (has('şanzıman', 'debriyaj', 'vites')) return 'sanziman';
+  if (has('klima', 'radyatör', 'antifriz', 'soğutma', 'polen')) return 'klima';
+  if (has('periyodik', 'servis', 'genel kontrol')) return 'servis';
+  if (has('motor', 'yağ', 'filtre', 'triger', 'buji', 'egzoz', 'turbo', 'enjektör', 'yakıt')) return 'motor';
+  return 'diger';
+};
+const catOf = (x) => x.cat || catGuess(x.name);
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+function CostSheet({ name, onDone, onClose }) {
+  const kb = useKbd(), [v, setV] = useState('');
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
+        <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>Bakımı tamamla</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+          <Text style={s.itemSub}>{name} bugüne çekilir, sonraki bakım için sayaç yeniden başlar. Ödediğin tutarı yazarsan Analiz'e eklenir.</Text>
+          <TextInput style={s.input} value={v} onChangeText={setV} placeholder="Tutar (₺, isteğe bağlı)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
+          <TouchableOpacity style={s.btn} onPress={() => onDone(toNum(v) || 0)}><Text style={s.btnText}>Tamamla</Text></TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+function WorkshopScreen({ d, name, odoNow, onSave, onClose }) {
+  const [cat, setCat] = useState(null), [mf, setMf] = useState(null), [xf, setXf] = useState(null), [costFor, setCostFor] = useState(null), [view, setView] = useState(null), kb = useKbd();
+  const maint = d.maint || [], mods = d.mods || [], info = cat === 'diger' ? WS_OTHER : WS_CATS.find((c) => c[0] === cat);
+  const setX = (k, v) => setXf((f) => ({ ...f, [k]: v }));
+  const delItem = (kind, x) => AlertX.alert('Kayıt silinsin mi?', x.name, [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { (x.photos || []).forEach((u) => FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {})); onSave({ ...d, [kind]: d[kind].filter((y) => y.id !== x.id) }); } }]);
+  const addPhoto = async (m) => {
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsMultipleSelection: true, selectionLimit: 5 });
+      if (r.canceled) return;
+      const added = [];
+      for (const a of r.assets) { const to = FileSystem.documentDirectory + `care_${Date.now()}_${added.length}.jpg`; await FileSystem.copyAsync({ from: a.uri, to }); added.push(to); }
+      onSave({ ...d, maint: maint.map((x) => (x.id === m.id ? { ...x, photos: [...(x.photos || []), ...added] } : x)) });
+    } catch { AlertX.alert('Fotoğraf eklenemedi', 'Galeri iznini kontrol et.'); }
+  };
+  const delPhoto = (m, u) => { onSave({ ...d, maint: maint.map((x) => (x.id === m.id ? { ...x, photos: (x.photos || []).filter((p) => p !== u) } : x)) }); FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {}); };
+  const submitMod = () => {
+    const nm = xf.name.trim(), ld = xf.date ? parseDate(xf.date) : new Date();
     if (!nm) return AlertX.alert('Eksik bilgi', 'Modifiyenin adını yaz.');
     if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
-    if (form.date) ld.setHours(12, 0, 0, 0);
-    onSave({ ...d, mods: [...(d.mods || []), { id: 'x' + Date.now(), name: nm, cost: toNum(form.cost) || 0, t: ld.getTime(), note: form.note.trim() }] });
-    setForm(null);
+    if (xf.date) ld.setHours(12, 0, 0, 0);
+    const rec = { id: xf.id || 'x' + Date.now(), name: nm, cost: toNum(xf.cost) || 0, t: ld.getTime(), note: xf.note.trim(), cat: xf.cat };
+    onSave({ ...d, mods: xf.id ? mods.map((y) => (y.id === xf.id ? { ...y, ...rec } : y)) : [...mods, rec] });
+    setXf(null);
   };
-  const del = (x) => AlertX.alert('Kayıt silinsin mi?', x.name, [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => onSave({ ...d, mods: d.mods.filter((y) => y.id !== x.id) }) }]);
-  return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={s.root}>
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 110 }} keyboardShouldPersistTaps="handled">
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Atölye</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
-          <Text style={s.itemSub}>{name} · takılan modifiyeler</Text>
-          {mods.length > 0 && <Text style={[s.itemTitle, { marginTop: 10 }]}>Toplam: {fmtMoney(total)}</Text>}
-          {mods.length === 0 && <Text style={s.hint}>Henüz modifiye eklemedin. Jant, egzoz, süspansiyon, ses sistemi gibi sonradan taktıklarını buraya yaz.</Text>}
-          <View style={{ marginTop: 14 }}>
-            {mods.map((x) => (
-              <View key={x.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.itemTitle}>{x.name}</Text>
-                  <Text style={s.itemSub}>{fmtOut(new Date(x.t))}{x.cost ? ` · ${fmtMoney(x.cost)}` : ''}</Text>
-                  {!!x.note && <Text style={[s.itemSub, { color: C.text }]}>{x.note}</Text>}
-                </View>
-                <TouchableOpacity onPress={() => del(x)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, alignItems: 'center' }}>
-          <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 30, paddingVertical: 14, paddingHorizontal: 26, elevation: 6 }} onPress={() => setForm({ name: '', cost: '', date: '', note: '' })}>
-            <Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>Modifiye ekle</Text>
-          </TouchableOpacity>
+  const card = ([k, t, sub, ic, col], w, wide) => {
+    const mm = maint.filter((x) => catOf(x) === k), xx = mods.filter((x) => catOf(x) === k);
+    let worst = null;
+    mm.forEach((m) => { const c = mStatus(m, odoNow); if (c.kmLeft == null && c.daysLeft == null) return; if (c.col !== '#34C759' && worst !== '#FF453A') worst = c.col; });
+    const line = mm.length || xx.length ? [mm.length ? `${mm.length} bakım` : null, xx.length ? `${xx.length} modifiye` : null].filter(Boolean).join(' · ') : sub;
+    const title = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={[s.itemTitle, { fontSize: 16, fontWeight: '800', flexShrink: 1 }]} numberOfLines={1}>{t}</Text>{!!worst && <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: worst }} />}</View>;
+    return (
+      <TouchableOpacity key={k} onPress={() => setCat(k)} style={[{ width: w, backgroundColor: C.card, borderRadius: 22, borderWidth: 1, borderColor: C.line, padding: 14 }, wide ? { flexDirection: 'row', alignItems: 'center', gap: 14 } : { minHeight: 150, justifyContent: 'space-between' }]}>
+        {wide ? (<>
+          <MaterialCommunityIcons name={ic} size={36} color={col} />
+          <View style={{ flex: 1 }}>{title}<Text style={s.itemSub} numberOfLines={1}>{line}</Text></View>
+          <Ionicons name="chevron-forward" size={18} color={C.dim} />
+        </>) : (<>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><MaterialCommunityIcons name={ic} size={58} color={col} /><Ionicons name="chevron-forward" size={18} color={C.dim} /></View>
+          <View>{title}<Text style={s.itemSub} numberOfLines={2}>{line}</Text></View>
+        </>)}
+      </TouchableOpacity>
+    );
+  };
+  const maintItem = (m) => {
+    const st = mStatus(m, odoNow);
+    return (
+      <View key={m.id} style={[s.item, { borderLeftWidth: 4, borderLeftColor: st.col }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1 }}><Text style={s.itemTitle}>{m.name}</Text><Text style={[s.itemSub, { color: st.col, fontWeight: '700' }]}>{maintParts(st) || 'Takip ediliyor'}</Text></View>
+          <TouchableOpacity onPress={() => setMf(m)} style={{ padding: 8 }}><Ionicons name="create-outline" size={20} color={C.dim} /></TouchableOpacity>
+          <TouchableOpacity onPress={() => delItem('maint', m)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
         </View>
-        {form && (
-          <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
+        <Text style={s.itemSub}>Son yapılan: {fmtOut(new Date(m.ldate))}{m.lkm != null ? ` · ${Math.round(m.lkm).toLocaleString('tr-TR')} km` : ''}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+          <TouchableOpacity style={s.fpill} onPress={() => setCostFor(m)}><Ionicons name="checkmark-circle" size={16} color={C.text} /><Text style={s.navText}>Yapıldı</Text></TouchableOpacity>
+          <TouchableOpacity style={s.fpill} onPress={() => addPhoto(m)}><Ionicons name="camera-outline" size={16} color={C.text} /><Text style={s.navText}>Fatura / fiş</Text></TouchableOpacity>
+        </View>
+        {(m.photos || []).length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {m.photos.map((u, i) => <TouchableOpacity key={u} onPress={() => setView({ id: m.id, i })}><Image source={{ uri: u }} style={{ width: 54, height: 54, borderRadius: 10 }} /></TouchableOpacity>)}
+          </View>
+        )}
+      </View>
+    );
+  };
+  const modItem = (x) => (
+    <View key={x.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={s.itemTitle}>{x.name}</Text>
+        <Text style={s.itemSub}>{fmtOut(new Date(x.t))}{x.cost ? ` · ${fmtMoney(x.cost)}` : ''}</Text>
+        {!!x.note && <Text style={[s.itemSub, { color: C.text }]}>{x.note}</Text>}
+      </View>
+      <TouchableOpacity onPress={() => setXf({ id: x.id, name: x.name, cost: x.cost ? String(x.cost) : '', date: fmtOut(new Date(x.t)), note: x.note || '', cat: catOf(x) })} style={{ padding: 8 }}><Ionicons name="create-outline" size={20} color={C.dim} /></TouchableOpacity>
+      <TouchableOpacity onPress={() => delItem('mods', x)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
+    </View>
+  );
+  const mm = cat ? maint.filter((x) => catOf(x) === cat) : [], xx = cat ? mods.filter((x) => catOf(x) === cat).sort((a, b) => b.t - a.t) : [];
+  const spent = mm.reduce((a, m) => a + (m.hist || []).reduce((b, h) => b + h.cost, 0), 0) + xx.reduce((a, x) => a + (x.cost || 0), 0);
+  const pill = { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 30, paddingVertical: 13, paddingHorizontal: 20, elevation: 6 };
+  return (
+    <Modal visible animationType="slide" onRequestClose={() => (cat ? setCat(null) : onClose())}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              {!!cat && <TouchableOpacity onPress={() => setCat(null)} style={{ padding: 6, marginRight: 4 }}><Ionicons name="chevron-back" size={28} color={C.accent} /></TouchableOpacity>}
+              <Text style={[s.title, { marginBottom: 0, flexShrink: 1 }]} numberOfLines={1}>{cat ? info[1] : 'Atölye'}</Text>
+            </View>
+            <TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity>
+          </View>
+          <Text style={s.itemSub}>{name}</Text>
+          {!cat && (
+            <View style={{ marginTop: 16 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{WS_CATS.map((c) => card(c, '48%'))}</View>
+              <View style={{ marginTop: 12 }}>{card(WS_OTHER, '100%', true)}</View>
+            </View>
+          )}
+          {!!cat && (
+            <View>
+              {spent > 0 && <Text style={[s.itemTitle, { marginTop: 10 }]}>Toplam harcama: {fmtMoney(spent)}</Text>}
+              <Text style={s.sec}>Bakımlar</Text>
+              {mm.length === 0 && <Text style={s.hint}>Henüz bakım eklemedin.</Text>}
+              {mm.map(maintItem)}
+              {(info[5] || xx.length > 0) && (<>
+                <Text style={s.sec}>Modifiyeler</Text>
+                {xx.length === 0 && <Text style={s.hint}>Henüz modifiye eklemedin.</Text>}
+                {xx.map(modItem)}
+              </>)}
+            </View>
+          )}
+        </ScrollView>
+        {!!cat && (
+          <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
+            {info[5] && <TouchableOpacity style={[pill, { backgroundColor: C.card, borderWidth: 1, borderColor: C.accent }]} onPress={() => setXf({ name: '', cost: '', date: '', note: '', cat })}><Ionicons name="add" size={20} color={C.accent} /><Text style={[s.btnText, { color: C.accent }]}>Modifiye ekle</Text></TouchableOpacity>}
+            <TouchableOpacity style={[pill, { backgroundColor: C.accent }]} onPress={() => setMf({})}><Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>Bakım ekle</Text></TouchableOpacity>
+          </View>
+        )}
+        {mf && <MaintForm init={mf.id ? mf : null} cat={cat} odoNow={odoNow} onSave={(rec) => { onSave(putMaint({ ...d, maint }, rec)); setMf(null); }} onClose={() => setMf(null)} />}
+        {costFor && <CostSheet name={costFor.name} onDone={(c) => { onSave(doneMaint({ ...d, maint }, costFor, odoNow, c)); setCostFor(null); }} onClose={() => setCostFor(null)} />}
+        {view && (() => { const vm = maint.find((x) => x.id === view.id); return vm ? <Gallery items={(vm.photos || []).map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
+        {xf && (
+          <Modal visible transparent animationType="slide" onRequestClose={() => setXf(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
               <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>Modifiye ekle</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
-                <TextInput style={[s.input, { marginTop: 4 }]} value={form.name} onChangeText={(v) => set('name', v)} placeholder="Ne takıldı? (örn. 18 inç jant)" placeholderTextColor={C.dim} maxLength={60} />
-                <TextInput style={[s.input, { marginTop: 10 }]} value={form.cost} onChangeText={(v) => set('cost', v)} placeholder="Tutar (₺, isteğe bağlı)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
-                <TextInput style={[s.input, { marginTop: 10 }]} value={form.date} onChangeText={(v) => set('date', fmtD(v))} placeholder="Tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
-                <TextInput style={[s.input, { marginTop: 10 }]} value={form.note} onChangeText={(v) => set('note', v)} placeholder="Not (isteğe bağlı)" placeholderTextColor={C.dim} maxLength={120} />
-                <TouchableOpacity style={s.btn} onPress={submit}><Text style={s.btnText}>Kaydet</Text></TouchableOpacity>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{xf.id ? 'Modifiyeyi düzenle' : 'Modifiye ekle'}</Text><TouchableOpacity onPress={() => setXf(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+                <TextInput style={[s.input, { marginTop: 4 }]} value={xf.name} onChangeText={(v) => setX('name', v)} placeholder="Ne takıldı? (örn. 18 inç jant)" placeholderTextColor={C.dim} maxLength={60} />
+                <TextInput style={[s.input, { marginTop: 10 }]} value={xf.cost} onChangeText={(v) => setX('cost', v)} placeholder="Tutar (₺, isteğe bağlı)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
+                <TextInput style={[s.input, { marginTop: 10 }]} value={xf.date} onChangeText={(v) => setX('date', fmtD(v))} placeholder="Tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
+                <TextInput style={[s.input, { marginTop: 10 }]} value={xf.note} onChangeText={(v) => setX('note', v)} placeholder="Not (isteğe bağlı)" placeholderTextColor={C.dim} maxLength={120} />
+                <TouchableOpacity style={s.btn} onPress={submitMod}><Text style={s.btnText}>Kaydet</Text></TouchableOpacity>
               </View>
             </View>
           </Modal>
@@ -2556,6 +2648,60 @@ function ModsScreen({ d, name, onSave, onClose }) {
     </Modal>
   );
 }
+function AnalysisScreen({ d, name, onClose }) {
+  const now = new Date(), [year, setYear] = useState(now.getFullYear()), [month, setMonth] = useState(now.getMonth());
+  const rows = [
+    ...(d.fuel || []).map((f) => ({ t: f.t, c: 'Yakıt', a: f.price || 0 })),
+    ...(d.exp || []).map((e) => ({ t: e.t, c: e.cat, a: e.amount || 0 })),
+    ...(d.mods || []).map((x) => ({ t: x.t, c: 'Modifiye', a: x.cost || 0 })),
+    ...(d.maint || []).flatMap((m) => (m.hist || []).map((h) => ({ t: h.t, c: 'Bakım', a: h.cost || 0 }))),
+  ].filter((r) => r.a > 0);
+  const years = [...new Set([now.getFullYear(), ...rows.map((r) => new Date(r.t).getFullYear())])].sort((a, b) => a - b), yi = years.indexOf(year);
+  const inYear = rows.filter((r) => new Date(r.t).getFullYear() === year);
+  const byMonth = Array.from({ length: 12 }, (_, i) => inYear.filter((r) => new Date(r.t).getMonth() === i).reduce((a, r) => a + r.a, 0));
+  const total = byMonth.reduce((a, b) => a + b, 0), max = Math.max(...byMonth, 1), cats = {};
+  inYear.filter((r) => new Date(r.t).getMonth() === month).forEach((r) => { cats[r.c] = (cats[r.c] || 0) + r.a; });
+  const list = Object.entries(cats).sort((a, b) => b[1] - a[1]), mt = byMonth[month], avg = total / (year === now.getFullYear() ? now.getMonth() + 1 : 12);
+  const COL = ['#4FD1C5', '#FF9500', '#BF5AF2', '#34C759', '#FF453A', '#4FA3FF', '#FFD60A', '#FF2D55'];
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={s.root}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.title}>Analiz</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
+          <Text style={s.itemSub}>{name} · gider tablosu</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18, marginTop: 14 }}>
+            <TouchableOpacity disabled={yi <= 0} onPress={() => setYear(years[yi - 1])} style={{ padding: 6, opacity: yi <= 0 ? 0.3 : 1 }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>
+            <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>{year}</Text>
+            <TouchableOpacity disabled={yi >= years.length - 1} onPress={() => setYear(years[yi + 1])} style={{ padding: 6, opacity: yi >= years.length - 1 ? 0.3 : 1 }}><Ionicons name="chevron-forward" size={24} color={C.text} /></TouchableOpacity>
+          </View>
+          <Grid>
+            <Card icon="cash" color="#34C759" label="Yıllık toplam" value={fmtMoney(total)} />
+            <Card icon="calendar" color={C.accent} label="Aylık ortalama" value={fmtMoney(avg)} />
+          </Grid>
+          <Text style={s.sec}>Aylık gider tablosu</Text>
+          <View style={[s.card, { flexBasis: undefined, padding: 6 }]}>
+            {byMonth.map((v, i) => (
+              <TouchableOpacity key={i} onPress={() => setMonth(i)} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: month === i ? C.sel : 'transparent' }}>
+                <Text style={[s.itemTitle, { width: 78 }]}>{MONTHS[i]}</Text>
+                <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: C.line, overflow: 'hidden', marginHorizontal: 8 }}><View style={{ width: `${(v / max) * 100}%`, height: 6, backgroundColor: C.accent }} /></View>
+                <Text style={[s.itemTitle, { width: 96, textAlign: 'right' }]}>{v ? fmtMoney(v) : '—'}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={s.sec}>{MONTHS[month]} {year}{mt ? ` · ${fmtMoney(mt)}` : ''}</Text>
+          {list.length === 0 && <Text style={s.hint}>Bu ayda gider kaydı yok.</Text>}
+          {list.map(([c, v], i) => (
+            <View key={c} style={s.item}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={s.itemTitle}>{c}</Text><Text style={s.itemTitle}>{fmtMoney(v)} <Text style={s.itemSub}>%{Math.round((v / mt) * 100)}</Text></Text></View>
+              <View style={[s.rbar, { marginTop: 8 }]}><View style={{ width: `${(v / mt) * 100}%`, height: 6, backgroundColor: COL[i % COL.length] }} /></View>
+            </View>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
 function Popover({ a, items, onClose }) {
   const SW = Dimensions.get('window').width;
   return (
@@ -2575,7 +2721,7 @@ function Popover({ a, items, onClose }) {
 }
 function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDocsBy, rem, setRem, onSelect, onAdd, onEdit, onRemove, openCare }) {
   const W = Dimensions.get('window').width, n = vehicles.length, ref = useRef(null);
-  const [idx, setIdx] = useState(Math.max(0, vehicles.findIndex((x) => x.id === activeV))), [sheet, setSheet] = useState(null), [mEdit, setMEdit] = useState(null), [pop, setPop] = useState(null), mref = useRef({});
+  const [idx, setIdx] = useState(Math.max(0, vehicles.findIndex((x) => x.id === activeV))), [sheet, setSheet] = useState(null), [mEdit, setMEdit] = useState(null), [pop, setPop] = useState(null), [costFor, setCostFor] = useState(null), mref = useRef({});
   useEffect(() => {
     const i = Math.max(0, vehicles.findIndex((x) => x.id === activeV));
     setIdx(i);
@@ -2652,7 +2798,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
       </View>
     );
   };
-  const tools = [['⚙️', 'Atölye', () => setSheet('mods')], ['⛽', 'Yakıt / Şarj', () => openCare(v.id, 'fuel')], ['🧾', 'Masraflar', () => openCare(v.id, 'exp')], ['🔧', 'Bakım', () => openCare(v.id, 'maint')]];
+  const tools = [['⚙️', 'Atölye', () => setSheet('mods')], ['⛽', 'Yakıt / Şarj', () => openCare(v.id, 'fuel')], ['🧾', 'Masraflar', () => openCare(v.id, 'exp')], ['📊', 'Analiz', () => setSheet('analiz')]];
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
       <Text style={[s.title, { paddingHorizontal: 20, marginBottom: 4 }]}>Garajım</Text>
@@ -2692,12 +2838,14 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
       {sheet === 'docs' && <DocsSheet docs={S.docs} setDocs={(d) => setDocsBy((p) => ({ ...p, [v.id]: d }))} rem={rem} setRem={setRem} onClose={() => setSheet(null)} />}
       {sheet === 'maint' && nx && (
         <MaintSheet m={nx.m} st={nx.st} onClose={() => setSheet(null)}
-          onDone={() => { saveCare(v.id, doneMaint(S.d, nx.m, S.odo)); setSheet(null); AlertX.alert('Bakım tamamlandı', 'Bakım bugüne çekildi, sonraki bakım için sayaç yeniden başladı.'); }}
+          onDone={() => { const m = nx.m; setSheet(null); setCostFor(m); setTimeout(() => setSheet('cost'), 350); }}
           onEdit={() => { const m = nx.m; setSheet(null); setMEdit(m); setTimeout(() => setSheet('mform'), 350); }}
           onDelete={() => AlertX.alert('Bakım silinsin mi?', nx.m.name, [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { (nx.m.photos || []).forEach((u) => FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {})); saveCare(v.id, { ...S.d, maint: S.d.maint.filter((y) => y.id !== nx.m.id) }); setSheet(null); } }])} />
       )}
       {sheet === 'mform' && ready && <MaintForm init={mEdit} odoNow={S.odo} onSave={(rec) => { saveCare(v.id, putMaint(S.d, rec)); setSheet(null); }} onClose={() => setSheet(null)} />}
-      {sheet === 'mods' && ready && <ModsScreen d={S.d} name={`${v.brand} ${carName(v)}`} onSave={(nd) => saveCare(v.id, nd)} onClose={() => setSheet(null)} />}
+      {sheet === 'mods' && ready && <WorkshopScreen d={S.d} name={`${v.brand} ${carName(v)}`} odoNow={S.odo} onSave={(nd) => saveCare(v.id, nd)} onClose={() => setSheet(null)} />}
+      {sheet === 'analiz' && ready && <AnalysisScreen d={S.d} name={`${v.brand} ${carName(v)}`} onClose={() => setSheet(null)} />}
+      {sheet === 'cost' && costFor && <CostSheet name={costFor.name} onDone={(c) => { saveCare(v.id, doneMaint(S.d, costFor, S.odo, c)); setSheet(null); AlertX.alert('Bakım tamamlandı', 'Bakım bugüne çekildi, sonraki bakım için sayaç yeniden başladı.'); }} onClose={() => setSheet(null)} />}
       {sheet === 'add' && <AddVehicle onAdd={(x) => { setSheet(null); onAdd(x); }} onClose={() => setSheet(null)} />}
       {sheet === 'edit' && <AddVehicle init={v} onAdd={(x) => { setSheet(null); onEdit(v.id, x); }} onClose={() => setSheet(null)} />}
     </ScrollView>
