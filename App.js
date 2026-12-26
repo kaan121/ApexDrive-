@@ -13,6 +13,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { GH_REPO, BUILD } from './repo';
 import * as RP from './repo';
 import { LOGOS } from './logos';
+import { ICONS } from './icons';
 import { View, Text, TouchableOpacity, FlatList, StyleSheet, ScrollView, Modal, Image, TextInput, RefreshControl, Dimensions, Platform, Linking, ActivityIndicator, Animated, Easing, PanResponder, Keyboard, Switch, AppState, BackHandler, Vibration, PermissionsAndroid, useColorScheme } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SUPA_URL, SUPA_KEY } from './config';
@@ -267,7 +268,7 @@ function tripFromPoints(ps0, veh) {
   const d = replayPoints(ps, veh);
   d.savedAt = ps[ps.length - 1][0];
   const net = d.route.length > 1 ? hav(d.route[0], d.route[d.route.length - 1]) : 0; // başlangıç-bitiş düz mesafe (km)
-  const ok = d.dist >= 0.3 && d.max >= 20 && !(d.dist < 2 && net < 0.4); // GPS kayması: yerinde dururken oluşan, kendi etrafında dönen ya da kısa süre kayan sahte sürüşler atılır
+  const ok = d.dist >= 0.3 && d.max >= 20 && !(d.dist < 2 && net < 0.2); // GPS kayması: yerinde dururken oluşan, kendi etrafında dönen ya da kısa süre kayan sahte sürüşler atılır
   ND.addLog(`iceri aktarildi: ${ps.length} nokta (${ps0.length - ps.length} bosta kirpildi), ${d.dist.toFixed(2)} km, en yuksek ${Math.round(d.max)} km/s, zayif ${d.rA || 0}, sicrama ${d.rJ || 0}, duz ${Math.round(net * 1000)} m -> ${ok ? 'eklendi' : 'elendi'}`).catch(() => {}); // TEŞHİS
   return ok ? buildTrip(d, true) : null;
 }
@@ -543,6 +544,7 @@ const BrandLogo = ({ brand, size = 26, bare, onDark }) => LOGOS[brand] ? (bare ?
   </View>
 ) : null;
 const VIcon = ({ v }) => (LOGOS[v.brand] ? <BrandLogo brand={v.brand} size={34} /> : v.vtype === 'moto' ? <MaterialCommunityIcons name="motorbike" size={26} color={C.accent} /> : <Ionicons name="car-sport" size={26} color={C.accent} />);
+const Ico = ({ k, w = 64, h = 64 }) => <Image source={{ uri: 'data:image/webp;base64,' + ICONS[k] }} style={{ width: w, height: h }} resizeMode="contain" />;
 const Grid = ({ children }) => <View style={s.grid}>{children}</View>;
 const Card = ({ icon, color, label, value, unit, wide, onPress }) => {
   const Wrap = onPress ? TouchableOpacity : View;
@@ -951,11 +953,10 @@ const mStatus = (m, odo) => {
   const soon = (kmLeft != null && kmLeft <= 1000) || (daysLeft != null && daysLeft <= 30);
   return { kmLeft, daysLeft, col: bad ? '#FF453A' : soon ? C.warn : '#34C759' };
 };
-function CareScreen({ vehicle, vid, driven, all, onSave, tab, onClose }) {
+function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose }) {
   const [form, setForm] = useState(null), kb = useKbd();
   const d = (all && all[vid]) || { odo: null, maint: [], fuel: [] };
   const save = (nd) => onSave(vid, nd);
-  const odoNow = careOdo(d, driven);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const submit = () => {
     const f = form;
@@ -2221,7 +2222,7 @@ async function scheduleCare(vehicles, trips) {
     for (const v of vs) {
       const d = all[v.id];
       if (!d || !d.maint || !d.maint.length) continue;
-      const odo = d.odo ? d.odo.km + Math.max(0, totals(tripsOf(trips, v.id)).dist - d.odo.at) : null, suffix = vs.length > 1 ? ` (${v.brand} ${v.model})` : '';
+      const odo = odoOf(d, trips, v.id), suffix = vs.length > 1 ? ` (${v.brand} ${v.model})` : '';
       for (const m of d.maint) {
         const st = mStatus(m, odo), title = `${m.name}${suffix}`;
         if (m.imo > 0) {
@@ -2250,7 +2251,7 @@ async function pushWidget(profile, trips) {
     if (!WG || !profile) return;
     const mk = monthKey(new Date()), km = trips.filter((t) => monthKey(new Date(t.start)) === mk).reduce((a, t) => a + t.dist, 0), vid = profile.vid || 'v0', car = profile.car;
     const raw = await AsyncStorage.getItem(CARE), d = (raw ? JSON.parse(raw) : {})[vid];
-    const odo = d && d.odo ? d.odo.km + Math.max(0, totals(tripsOf(trips, vid)).dist - d.odo.at) : null;
+    const odo = odoOf(d, trips, vid);
     let worst = null;
     ((d && d.maint) || []).forEach((m) => {
       const st = mStatus(m, odo);
@@ -2341,7 +2342,12 @@ function MaintForm({ init, cat, odoNow, onSave, onClose }) {
     </Modal>
   );
 }
-const careOdo = (d, driven) => (d && d.odo ? d.odo.km + Math.max(0, driven - d.odo.at) : null);
+// Kilometre tahmini: son girilen değer + o tarihten beri bu araçla kaydedilen sürüşler (eski kayıtlarda tarih yoksa toplam mesafe farkı)
+const odoOf = (d, trips, vid) => {
+  if (!d || !d.odo) return null;
+  const o = d.odo, ts = tripsOf(trips, vid);
+  return o.km + (o.t != null ? ts.filter((x) => x.start >= o.t).reduce((a, x) => a + (x.dist || 0), 0) : Math.max(0, totals(ts).dist - o.at));
+};
 const doneMaint = (d, m, odo, cost) => ({ ...d, maint: d.maint.map((x) => (x.id === m.id ? { ...x, lkm: odo ?? x.lkm, ldate: Date.now(), ...(cost > 0 ? { hist: [...(x.hist || []), { t: Date.now(), cost }] } : {}) } : x)) });
 const nextMaint = (d, odo) => {
   let w = null;
@@ -2382,7 +2388,7 @@ function Gauge({ frac, col, plus }) {
     </View>
   );
 }
-function OdoSheet({ init, onSave, onClose }) {
+function OdoSheet({ init, info, onSave, onClose }) {
   const kb = useKbd(), [v, setV] = useState(init != null ? String(Math.round(init)) : '');
   const ok = () => { const x = toNum(v); if (x == null || x < 0) return AlertX.alert('Geçersiz değer', 'Aracın kilometre saatindeki değeri yaz.'); onSave(x); };
   return (
@@ -2391,6 +2397,7 @@ function OdoSheet({ init, onSave, onClose }) {
         <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>Güncel kilometre</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
           <Text style={s.itemSub}>Aracın kilometre saatindeki değeri yaz. Sonrası sürüşlerinle kendiliğinden güncellenir.</Text>
+          {!!info && <Text style={[s.itemSub, { marginTop: 6 }]}>{info}</Text>}
           <TextInput style={s.input} value={v} onChangeText={(t) => setV(t.replace(/\D/g, ''))} placeholder="Kilometre" placeholderTextColor={C.dim} keyboardType="number-pad" autoFocus />
           <TouchableOpacity style={s.btn} onPress={ok}><Text style={s.btnText}>Kaydet</Text></TouchableOpacity>
         </View>
@@ -2547,7 +2554,7 @@ function WorkshopScreen({ d, name, odoNow, onSave, onClose }) {
           <View style={{ flex: 1 }}>{title}<Text style={s.itemSub} numberOfLines={1}>{line}</Text></View>
           <Ionicons name="chevron-forward" size={18} color={C.dim} />
         </>) : (<>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><MaterialCommunityIcons name={ic} size={58} color={col} /><Ionicons name="chevron-forward" size={18} color={C.dim} /></View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>{ICONS[k] ? <Ico k={k} w={92} h={64} /> : <MaterialCommunityIcons name={ic} size={58} color={col} />}<Ionicons name="chevron-forward" size={18} color={C.dim} /></View>
           <View>{title}<Text style={s.itemSub} numberOfLines={2}>{line}</Text></View>
         </>)}
       </TouchableOpacity>
@@ -2588,11 +2595,11 @@ function WorkshopScreen({ d, name, odoNow, onSave, onClose }) {
   );
   const mm = cat ? maint.filter((x) => catOf(x) === cat) : [], xx = cat ? mods.filter((x) => catOf(x) === cat).sort((a, b) => b.t - a.t) : [];
   const spent = mm.reduce((a, m) => a + (m.hist || []).reduce((b, h) => b + h.cost, 0), 0) + xx.reduce((a, x) => a + (x.cost || 0), 0);
-  const pill = { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 30, paddingVertical: 13, paddingHorizontal: 20, elevation: 6 };
+  const ab = { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 18, paddingVertical: 15 };
   return (
     <Modal visible animationType="slide" onRequestClose={() => (cat ? setCat(null) : onClose())}>
       <SafeAreaView style={s.root}>
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               {!!cat && <TouchableOpacity onPress={() => setCat(null)} style={{ padding: 6, marginRight: 4 }}><Ionicons name="chevron-back" size={28} color={C.accent} /></TouchableOpacity>}
@@ -2609,7 +2616,16 @@ function WorkshopScreen({ d, name, odoNow, onSave, onClose }) {
           )}
           {!!cat && (
             <View>
-              {spent > 0 && <Text style={[s.itemTitle, { marginTop: 10 }]}>Toplam harcama: {fmtMoney(spent)}</Text>}
+              <View style={{ marginTop: 16, backgroundColor: C.card, borderRadius: 26, borderWidth: 1, borderColor: C.line, padding: 16 }}>
+                <View style={{ height: 170, alignItems: 'center', justifyContent: 'center' }}>
+                  {ICONS[cat] ? <Ico k={cat} w={270} h={170} /> : <MaterialCommunityIcons name={info[3]} size={110} color={info[4]} />}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                  {info[5] && <TouchableOpacity style={[ab, { flex: 1, backgroundColor: C.sel }]} onPress={() => setXf({ name: '', cost: '', date: '', note: '', cat })}><Ionicons name="add" size={20} color={C.accent} /><Text style={[s.navText, { color: C.accent, fontWeight: '700' }]}>Modifiye ekle</Text></TouchableOpacity>}
+                  <TouchableOpacity style={[ab, { flex: info[5] ? 1.4 : 1, backgroundColor: C.accent }]} onPress={() => setMf({})}><Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>Bakım ekle</Text></TouchableOpacity>
+                </View>
+              </View>
+              {spent > 0 && <Text style={[s.itemTitle, { marginTop: 14 }]}>Toplam harcama: {fmtMoney(spent)}</Text>}
               <Text style={s.sec}>Bakımlar</Text>
               {mm.length === 0 && <Text style={s.hint}>Henüz bakım eklemedin.</Text>}
               {mm.map(maintItem)}
@@ -2621,12 +2637,6 @@ function WorkshopScreen({ d, name, odoNow, onSave, onClose }) {
             </View>
           )}
         </ScrollView>
-        {!!cat && (
-          <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
-            {info[5] && <TouchableOpacity style={[pill, { backgroundColor: C.card, borderWidth: 1, borderColor: C.accent }]} onPress={() => setXf({ name: '', cost: '', date: '', note: '', cat })}><Ionicons name="add" size={20} color={C.accent} /><Text style={[s.btnText, { color: C.accent }]}>Modifiye ekle</Text></TouchableOpacity>}
-            <TouchableOpacity style={[pill, { backgroundColor: C.accent }]} onPress={() => setMf({})}><Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>Bakım ekle</Text></TouchableOpacity>
-          </View>
-        )}
         {mf && <MaintForm init={mf.id ? mf : null} cat={cat} odoNow={odoNow} onSave={(rec) => { onSave(putMaint({ ...d, maint }, rec)); setMf(null); }} onClose={() => setMf(null)} />}
         {costFor && <CostSheet name={costFor.name} onDone={(c) => { onSave(doneMaint({ ...d, maint }, costFor, odoNow, c)); setCostFor(null); }} onClose={() => setCostFor(null)} />}
         {view && (() => { const vm = maint.find((x) => x.id === view.id); return vm ? <Gallery items={(vm.photos || []).map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
@@ -2731,7 +2741,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
   const atAdd = idx >= n, v = vehicles[Math.min(idx, n - 1)];
   if (!v) return null;
   const stat = (x) => {
-    const d = (careAll && careAll[x.id]) || { maint: [], fuel: [] }, driven = totals(tripsOf(trips, x.id)).dist, odo = careOdo(d, driven), mk = monthKey(new Date());
+    const d = (careAll && careAll[x.id]) || { maint: [], fuel: [] }, driven = totals(tripsOf(trips, x.id)).dist, odo = odoOf(d, trips, x.id), mk = monthKey(new Date());
     const inM = (t) => monthKey(new Date(t)) === mk;
     const cost = (d.fuel || []).filter((f) => inM(f.t)).reduce((a, f) => a + (f.price || 0), 0) + (d.exp || []).filter((e) => inM(e.t)).reduce((a, e) => a + e.amount, 0);
     const docs = docsBy[x.id] || {};
@@ -2798,7 +2808,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
       </View>
     );
   };
-  const tools = [['⚙️', 'Atölye', () => setSheet('mods')], ['⛽', 'Yakıt / Şarj', () => openCare(v.id, 'fuel')], ['🧾', 'Masraflar', () => openCare(v.id, 'exp')], ['📊', 'Analiz', () => setSheet('analiz')]];
+  const tools = [['atolye', 'Atölye', () => setSheet('mods')], ['yakit', 'Yakıt / Şarj', () => openCare(v.id, 'fuel')], ['masraf', 'Masraflar', () => openCare(v.id, 'exp')], ['analiz', 'Analiz', () => setSheet('analiz')]];
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
       <Text style={[s.title, { paddingHorizontal: 20, marginBottom: 4 }]}>Garajım</Text>
@@ -2816,7 +2826,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
           <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 4 }}>
             {tools.map(([e, l, fn]) => (
               <TouchableOpacity key={l} style={{ alignItems: 'center', width: 82 }} onPress={fn} disabled={!ready}>
-                <Text style={{ fontSize: 38 }}>{e}</Text>
+                <Ico k={e} w={72} h={60} />
                 <Text style={[s.itemTitle, { marginTop: 8, fontSize: 13, fontWeight: '700' }]} numberOfLines={1}>{l}</Text>
               </TouchableOpacity>
             ))}
@@ -2834,7 +2844,7 @@ function GarageTab({ vehicles, activeV, trips, careAll, saveCare, docsBy, setDoc
         </View>
       )}
       {pop && <Popover a={pop} onClose={() => setPop(null)} items={[['camera-outline', pop.v.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle', () => pickPhoto(pop.v)], ['create-outline', 'Aracı düzenle', () => setSheet('edit')], ['trash-outline', 'Aracı sil', () => onRemove(pop.v.id), '#FF453A']]} />}
-      {sheet === 'odo' && ready && <OdoSheet init={S.odo} onSave={(km) => { saveCare(v.id, { ...S.d, odo: { km, at: S.driven } }); setSheet(null); }} onClose={() => setSheet(null)} />}
+      {sheet === 'odo' && ready && <OdoSheet init={S.odo} info={S.d.odo && S.d.odo.t != null ? `${fmtOut(new Date(S.d.odo.t))} tarihinden beri uygulama ${Math.round(S.odo - S.d.odo.km)} km sürüş kaydetti.` : ''} onSave={(km) => { saveCare(v.id, { ...S.d, odo: { km, at: S.driven, t: Date.now() } }); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'docs' && <DocsSheet docs={S.docs} setDocs={(d) => setDocsBy((p) => ({ ...p, [v.id]: d }))} rem={rem} setRem={setRem} onClose={() => setSheet(null)} />}
       {sheet === 'maint' && nx && (
         <MaintSheet m={nx.m} st={nx.st} onClose={() => setSheet(null)}
@@ -5311,7 +5321,7 @@ function AppInner({ ready }) {
         {screen === 'explore' && <ExploreScreen regions={regions} onClose={() => setScreen(null)} />}
         {screen === 'achv' && <AchvScreen badges={badges} got={got} trips={trips} onClose={() => setScreen(null)} />}
         {screen === 'monthly' && <MonthlyScreen trips={vTrips} name={profile.username} car={profile.car} onClose={() => setScreen(null)} />}
-        {careOpen && <CareScreen vehicle={vehicles.find((x) => x.id === careOpen.vid) || profile.car} vid={careOpen.vid} driven={totals(tripsOf(trips, careOpen.vid)).dist + (on && careOpen.vid === activeV ? live.dist : 0)} all={careAll} onSave={saveCare} tab={careOpen.tab} onClose={() => setCareOpen(null)} />}
+        {careOpen && <CareScreen vehicle={vehicles.find((x) => x.id === careOpen.vid) || profile.car} vid={careOpen.vid} driven={totals(tripsOf(trips, careOpen.vid)).dist + (on && careOpen.vid === activeV ? live.dist : 0)} odoNow={odoOf(careAll && careAll[careOpen.vid], trips, careOpen.vid)} all={careAll} onSave={saveCare} tab={careOpen.tab} onClose={() => setCareOpen(null)} />}
         {tagAsk && <TagSheet title="Bu sürüş neydi?" cur={null} onPick={(g) => { if (g) updateTrip(tagAsk.id, { tag: g }); setShareTrip(tagAsk); setTagAsk(null); }} onClose={() => { setShareTrip(tagAsk); setTagAsk(null); }} />}
         {shareTrip && <ShareSheet t={shareTrip} onClose={() => setShareTrip(null)} />}
         {settingsOpen && <SettingsModal prefs={prefs} setPrefs={setPrefs} autoCheck={autoUpd} username={profile.username} email={sess.user && sess.user.email} onSignOut={doSignOut} onDeleteAccount={doDeleteAccount} onClose={() => { setSettingsOpen(false); setAutoUpd(false); }} />}
