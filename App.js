@@ -2346,7 +2346,13 @@ function MaintForm({ init, cat, odoNow, onSave, onClose }) {
 const odoOf = (d, trips, vid) => {
   if (!d || !d.odo) return null;
   const o = d.odo, ts = tripsOf(trips, vid);
-  return o.km + (o.t != null ? ts.filter((x) => x.start >= o.t).reduce((a, x) => a + (x.dist || 0), 0) : Math.max(0, totals(ts).dist - o.at));
+  if (o.t == null) return o.km + Math.max(0, totals(ts).dist - o.at);
+  // Girişten sonra başlayan sürüşler tam sayılır; giriş sırasında süren sürüşün yalnızca girişten sonraki kısmı (süreye oranlayarak) sayılır
+  return o.km + ts.reduce((a, x) => {
+    const end = x.start + (x.duration || 0) * 1000;
+    if (end <= o.t) return a;
+    return a + (x.dist || 0) * (x.start >= o.t ? 1 : (end - o.t) / Math.max(1, end - x.start));
+  }, 0);
 };
 const doneMaint = (d, m, odo, cost) => ({ ...d, maint: d.maint.map((x) => (x.id === m.id ? { ...x, lkm: odo ?? x.lkm, ldate: Date.now(), ...(cost > 0 ? { hist: [...(x.hist || []), { t: Date.now(), cost }] } : {}) } : x)) });
 const nextMaint = (d, odo) => {
