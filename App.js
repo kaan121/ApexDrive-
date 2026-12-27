@@ -823,8 +823,11 @@ function MonthlyScreen({ trips, name, car, onClose }) {
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40, alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%' }}><Text style={s.title}>Özet</Text><TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color={C.text} /></TouchableOpacity></View>
-          <View style={{ alignSelf: 'flex-start' }}><Chips opts={[['Aylık', false], ['Yıllık', true]]} val={yearly} onPick={(v) => { setYearly(v); setSel(keysOf(v)[0]); }} /></View>
-          <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}><Chips opts={keys.map((k) => [yearly ? String(k) : new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'short', year: '2-digit' }), k])} val={sel} onPick={setSel} /></View>
+          <View style={{ flexDirection: 'row', gap: 10, width: '100%', marginBottom: 14 }}>
+            <DropFilter label={yearly ? 'Yıllık' : 'Aylık'} options={[['Aylık', false], ['Yıllık', true]]} value={yearly} onPick={(v) => { setYearly(v); setSel(keysOf(v)[0]); }} />
+            <DropFilter label={yearly ? String(sel) : new Date(Math.floor(sel / 12), sel % 12, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' })} options={keys.map((k) => [yearly ? String(k) : new Date(Math.floor(k / 12), k % 12, 1).toLocaleString('tr-TR', { month: 'long', year: 'numeric' }), k])} value={sel} onPick={setSel} />
+          </View>
+
           <View ref={shot} collapsable={false} style={{ width: W, height: W * 1.25, borderRadius: 24, overflow: 'hidden', backgroundColor: THEMES[bg], padding: 24, justifyContent: 'space-between' }}>
             {photo && <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
             {photo && <View style={[StyleSheet.absoluteFill, { backgroundColor: '#0006' }]} />}
@@ -933,6 +936,7 @@ function AchvScreen({ badges, got, trips, onClose }) {
 
 // ---- Bakım takibi ve yakıt / maliyet kaydı (araç başına, telefonda saklanır) ----
 const EXP_CATS = ['Otopark', 'Yıkama', 'Lastik', 'Otoyol', 'Ceza', 'Diğer'];
+const EXP_COL = { Otopark: '#4FA3FF', Yıkama: '#4FD1C5', Lastik: '#B8C4D0', Otoyol: '#FF9500', Ceza: '#FF453A', Diğer: '#9A9AA3' };
 const MAINT_TPL = [
   ['Yağ değişimi', 10000, 12, 'motor'], ['Yağ filtresi', 10000, 12, 'motor'], ['Hava filtresi', 20000, 12, 'motor'], ['Yakıt filtresi', 30000, 24, 'motor'], ['Buji', 40000, 48, 'motor'], ['Triger seti', 90000, 60, 'motor'],
   ['Lastik değişimi', 40000, 48, 'lastik'], ['Lastik rotasyonu', 10000, 6, 'lastik'], ['Rot-balans', 20000, 12, 'lastik'], ['Mevsimlik lastik değişimi', 0, 6, 'lastik'],
@@ -954,10 +958,20 @@ const mStatus = (m, odo) => {
   return { kmLeft, daysLeft, col: bad ? '#FF453A' : soon ? C.warn : '#34C759' };
 };
 function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose }) {
-  const [form, setForm] = useState(null), kb = useKbd();
+  const [form, setForm] = useState(null), [view, setView] = useState(null), kb = useKbd();
   const d = (all && all[vid]) || { odo: null, maint: [], fuel: [] };
   const save = (nd) => onSave(vid, nd);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const addPhoto = async (e) => {
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsMultipleSelection: true, selectionLimit: 5 });
+      if (r.canceled) return;
+      const added = [];
+      for (const a of r.assets) { const to = FileSystem.documentDirectory + `care_${Date.now()}_${added.length}.jpg`; await FileSystem.copyAsync({ from: a.uri, to }); added.push(to); }
+      save({ ...d, exp: (d.exp || []).map((x) => (x.id === e.id ? { ...x, photos: [...(x.photos || []), ...added] } : x)) });
+    } catch { AlertX.alert('Fotoğraf eklenemedi', 'Galeri iznini kontrol et.'); }
+  };
+  const delPhoto = (e, u) => { save({ ...d, exp: (d.exp || []).map((x) => (x.id === e.id ? { ...x, photos: (x.photos || []).filter((p) => p !== u) } : x)) }); FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {}); };
   const submit = () => {
     const f = form;
     if (f.t === 'exp') {
@@ -965,7 +979,8 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
       if (!amount || amount <= 0) return AlertX.alert('Eksik bilgi', 'Tutarı yaz.');
       if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
       if (f.date) ld.setHours(12, 0, 0, 0);
-      save({ ...d, exp: [...(d.exp || []), { id: 'e' + Date.now(), t: ld.getTime(), cat: f.cat, amount, note: f.note.trim() }] });
+      const rec = { id: f.id || 'e' + Date.now(), t: ld.getTime(), cat: f.cat, amount, note: f.note.trim() };
+      save({ ...d, exp: f.id ? (d.exp || []).map((x) => (x.id === f.id ? { ...x, ...rec } : x)) : [...(d.exp || []), rec] });
     } else if (f.t === 'cfg') {
       const x = toNum(f.v);
       if (x != null && x <= 0) return AlertX.alert('Geçersiz değer', 'Değer sıfırdan büyük olmalı.');
@@ -978,7 +993,7 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
     }
     setForm(null);
   };
-  const del = (kind, id) => AlertX.alert('Kayıt silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => save({ ...d, [kind]: d[kind].filter((x) => x.id !== id) }) }]);
+  const del = (kind, id) => AlertX.alert('Kayıt silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => { ((d[kind].find((x) => x.id === id) || {}).photos || []).forEach((u) => FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {})); save({ ...d, [kind]: d[kind].filter((x) => x.id !== id) }); } }]);
   const fuel = [...d.fuel].sort((a, b) => a.t - b.t);
   const totalCost = fuel.reduce((a, f) => a + f.price, 0), totalL = fuel.reduce((a, f) => a + f.liters, 0);
   const fulls = fuel.filter((f) => f.full && f.km != null);
@@ -1030,12 +1045,23 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
                 <View key={k}>
                   <Text style={s.sec}>{label} · {fmtMoney(total)}</Text>
                   {items.map((e) => (
-                    <View key={e.id} style={[s.item, { flexDirection: 'row', alignItems: 'center' }]}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.itemTitle}>{e.cat} · {fmtMoney(e.amount)}</Text>
-                        <Text style={s.itemSub}>{fmtOut(new Date(e.t))}{e.note ? ` · ${e.note}` : ''}</Text>
+                    <View key={e.id} style={[s.item, { borderLeftWidth: 4, borderLeftColor: EXP_COL[e.cat] || C.dim }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.itemTitle}>{e.cat} · {fmtMoney(e.amount)}</Text>
+                          <Text style={s.itemSub}>{fmtOut(new Date(e.t))}{e.note ? ` · ${e.note}` : ''}</Text>
+                        </View>
+                        <TouchableOpacity onPress={() => setForm({ t: 'exp', id: e.id, cat: e.cat, amount: String(e.amount), note: e.note || '', date: fmtOut(new Date(e.t)) })} style={{ padding: 8 }}><Ionicons name="create-outline" size={20} color={C.dim} /></TouchableOpacity>
+                        <TouchableOpacity onPress={() => del('exp', e.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
                       </View>
-                      <TouchableOpacity onPress={() => del('exp', e.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                        <TouchableOpacity style={s.fpill} onPress={() => addPhoto(e)}><Ionicons name="camera-outline" size={16} color={C.text} /><Text style={s.navText}>Fiş</Text></TouchableOpacity>
+                      </View>
+                      {(e.photos || []).length > 0 && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                          {e.photos.map((u, i) => <TouchableOpacity key={u} onPress={() => setView({ id: e.id, i })}><Image source={{ uri: u }} style={{ width: 54, height: 54, borderRadius: 10 }} /></TouchableOpacity>)}
+                        </View>
+                      )}
                     </View>
                   ))}
                 </View>
@@ -1043,6 +1069,7 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
             </View>
           )}
         </ScrollView>
+        {view && (() => { const vm = (d.exp || []).find((x) => x.id === view.id); return vm ? <Gallery items={(vm.photos || []).map((u) => ({ key: u, uri: u }))} start={view.i} onClose={() => setView(null)} onDelete={(u) => AlertX.alert('Silinsin mi?', 'Bu işlem geri alınamaz.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => delPhoto(vm, u) }])} /> : null; })()}
         <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 24, alignItems: 'center' }}>
           <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.accent, borderRadius: 30, paddingVertical: 14, paddingHorizontal: 26, elevation: 6 }} onPress={() => setForm(tab === 'fuel' ? { t: 'fuel', liters: '', price: '', km: '', full: true } : { t: 'exp', cat: EXP_CATS[0], amount: '', note: '', date: '' })}>
             <Ionicons name="add" size={22} color="#06101F" /><Text style={s.btnText}>{{ fuel: 'Yakıt ekle', exp: 'Masraf ekle' }[tab]}</Text>
@@ -1052,11 +1079,11 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
           <Modal visible transparent animationType="slide" onRequestClose={() => setForm(null)}>
             <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'flex-end', paddingBottom: kb }}>
               <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '90%' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'cfg' ? { cons: 'Ortalama tüketim', tank: 'Depo hacmi', price: 'Litre fiyatı' }[form.k] : form.t === 'exp' ? 'Masraf ekle' : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'cfg' ? { cons: 'Ortalama tüketim', tank: 'Depo hacmi', price: 'Litre fiyatı' }[form.k] : form.t === 'exp' ? (form.id ? 'Masrafı düzenle' : 'Masraf ekle') : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
                 <ScrollView keyboardShouldPersistTaps="handled">
                   {form.t === 'exp' && (
                     <View>
-                      <Chips opts={EXP_CATS.map((c) => [c, c])} val={form.cat} onPick={(v) => set('cat', v)} />
+                      <View style={{ flexDirection: 'row' }}><DropFilter label={form.cat} options={EXP_CATS.map((c) => [c, c])} value={form.cat} onPick={(v) => set('cat', v)} /></View>
                       <TextInput style={[s.input, { marginTop: 12 }]} value={form.amount} onChangeText={(v) => set('amount', v)} placeholder="Tutar (₺)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.note} onChangeText={(v) => set('note', v)} placeholder="Not (isteğe bağlı)" placeholderTextColor={C.dim} maxLength={80} />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.date} onChangeText={(v) => set('date', fmtD(v))} placeholder="Tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
@@ -1694,7 +1721,7 @@ window.setPeople=function(a){pg.clearLayers();a.forEach(function(p){
 var ic=L.divIcon({className:'',html:'<div style="width:42px;height:42px;border-radius:21px;overflow:hidden;background:#1C1C21;border:3px solid '+(p.s?'#FF2D55':'#6EC7C7')+';color:#fff;font:700 15px sans-serif;display:flex;align-items:center;justify-content:center">'+(p.img?'<img src="'+p.img+'" style="width:100%;height:100%;object-fit:cover">':p.u[0].toUpperCase())+'</div>',iconSize:[42,42]});
 L.marker([p.lat,p.lon],{icon:ic}).on('click',function(){post({t:'person',u:p.u});}).addTo(pg);});};
 window.fit=function(){if(pts.length>1)map.fitBounds(L.latLngBounds(pts.map(function(q){return [q[0],q[1]];})),{padding:[30,30],animate:false});};
-var pk=null;window.setPark=function(a){if(pk){map.removeLayer(pk);pk=null;}if(!a)return;pk=L.marker([a[0],a[1]],{icon:L.divIcon({className:'',html:'<div style="width:38px;height:38px;border-radius:19px;background:#0A84FF;border:3px solid #fff;color:#fff;font:700 18px sans-serif;display:flex;align-items:center;justify-content:center">P</div>',iconSize:[38,38]})}).addTo(map);};
+var pks=[];window.setParks=function(a){pks.forEach(function(m){map.removeLayer(m);});pks=[];a.forEach(function(p){pks.push(L.marker([p.la,p.lo],{icon:L.divIcon({className:'',html:'<div style="display:flex;flex-direction:column;align-items:center"><div style="width:38px;height:38px;border-radius:19px;background:'+p.c+';border:3px solid #fff;color:#fff;font:700 18px sans-serif;display:flex;align-items:center;justify-content:center">P</div>'+(p.n?'<div style="margin-top:2px;background:#000A;color:#fff;font:600 11px sans-serif;padding:1px 7px;border-radius:8px;white-space:nowrap">'+p.n+'</div>':'')+'</div>',iconSize:[90,58],iconAnchor:[45,19]})}).addTo(map));});};
 var meK='dot',meS='',meH=0,meL=null;
 window.setMeIcon=function(k,svg){meK=k;meS=svg||'';if(me){map.removeLayer(me);me=null;}if(meL)window.setMe(meL[0],meL[1],false,-1);};
 window.setMe=function(la,lo,go,h){var ll=[la,lo];meL=ll;if(h>=0)meH=h;
@@ -1705,7 +1732,7 @@ else{me.setLatLng(ll);var e=me.getElement();if(e&&e.firstChild)e.firstChild.styl
 if(go)map.setView(ll,Math.max(map.getZoom(),15),{animate:true});};
 </script></body></html>`;
 
-function LeafletMap({ active, route, cells, grid, sat, people, park, meIcon, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
+function LeafletMap({ active, route, cells, grid, sat, people, parks, meIcon, cmd, onTick, onPerson, me, follow, fit, interactive = true, style }) {
   const ref = useRef(null);
   const [ready, setReady] = useState(false), [wk, setWk] = useState(0);
   const html = useRef(leafletHtml(interactive)).current;
@@ -1720,7 +1747,8 @@ function LeafletMap({ active, route, cells, grid, sat, people, park, meIcon, cmd
   useEffect(() => { if (ready && active !== false) run('map.invalidateSize()'); }, [ready, active]); // sekme gizliyken boyutu 0 olan harita geri gelince yeniden ölçülür
   useEffect(() => { if (ready) run(`setPeople(${JSON.stringify(people || [])})`); }, [ready, people]);
   useEffect(() => { if (ready && cmd) run(cmd.js); }, [cmd]);
-  useEffect(() => { if (ready) run(`setPark(${JSON.stringify(park ? [park.latitude, park.longitude] : null)})`); }, [ready, park && park.latitude, park && park.longitude]);
+  const pkJson = JSON.stringify(parks || []);
+  useEffect(() => { if (ready) run(`setParks(${pkJson})`); }, [ready, pkJson]);
   useEffect(() => { if (ready && meIcon) run(`setMeIcon(${JSON.stringify(meIcon.k)},${JSON.stringify(meIcon.svg)})`); }, [ready, meIcon && meIcon.k, meIcon && meIcon.svg]);
   useEffect(() => { if (ready && me) run(`setMe(${me.latitude},${me.longitude},${!!follow},${me.heading == null || !(me.heading >= 0) ? -1 : me.heading})`); }, [ready, me, follow]);
   return (
@@ -1868,21 +1896,45 @@ const inScope = (p, my, scope, me) => {
   if (!p.loc || !p.loc.c || !my || !my.c) return d <= 25;
   return scope === 'ilce' ? (!!p.loc.d && p.loc.d === my.d) || d <= 3 : p.loc.c === my.c || d <= 25;
 };
-function MapTabInner({ active, route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan, park, onParkOff, onParkSet }) {
+function ParkPanel({ a, items, me, onClose, onShow, onSet, onOff }) {
+  const { width: SW, height: SH } = Dimensions.get('window');
+  const fd = (m) => (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : m + ' m');
+  const pill = (ic, label, fn, col) => <TouchableOpacity key={label} style={[s.fpill, { paddingVertical: 8, paddingHorizontal: 12, backgroundColor: C.line }]} onPress={fn}><Ionicons name={ic} size={15} color={col || C.text} /><Text style={[s.navText, { fontSize: 13 }, col && { color: col }]}>{label}</Text></TouchableOpacity>;
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <View style={{ flex: 1 }}>
+        <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={{ position: 'absolute', right: Math.max(12, SW - a.x + 8), bottom: Math.max(12, SH - a.y - a.h), width: Math.min(320, a.x - 20), maxHeight: SH * 0.6, backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, overflow: 'hidden', elevation: 8 }}>
+          <ScrollView>
+            {items.map((it, i) => {
+              const dm = me && it.p ? Math.round(hav(me, it.p) * 1000) : null;
+              return (
+                <View key={it.vid} style={{ padding: 14, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: it.color }} /><Text style={[s.itemTitle, { flex: 1 }]} numberOfLines={1}>{it.name}</Text></View>
+                  <Text style={s.itemSub}>{it.moving ? 'Şu an sürüşte' : it.p ? `${it.p.when}${dm != null ? ` · sana ${fd(dm)} uzakta` : ''}` : 'Park yeri yok'}</Text>
+                  {!it.moving && (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                      {it.p && pill('locate-outline', 'Göster', () => onShow(it.p))}
+                      {it.p && pill('navigate-outline', 'Yol tarifi', () => { onClose(); Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${it.p.latitude},${it.p.longitude}&travelmode=walking`).catch(() => {}); })}
+                      {pill('pin-outline', it.p ? 'Buraya taşı' : 'Buraya işaretle', () => onSet(it.vid))}
+                      {it.p && pill('close-circle-outline', 'Kaldır', () => onOff(it), '#FF453A')}
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+function MapTabInner({ active, route, cells, on, region, regions, name, profile, totalKm, prefs, setPrefs, openAdd, addHere, delMedia, onPan, parks, onParkOff, onParkSet }) {
   const [me, setMe] = useState(null), [cmd, setCmd] = useState(null);
   const goMe = () => (me ? setCmd({ js: `map.setView([${me.latitude},${me.longitude}],17,{animate:true})`, k: Math.random() }) : AlertX.alert('Konum bulunamadı', 'Konum izni verip biraz bekle.'));
-  const setHere = () => (me ? onParkSet(me) : AlertX.alert('Konum bulunamadı', 'Konum izni verip biraz bekle.'));
-  const openPark = () => {
-    if (!park) return AlertX.alert('Park yeri yok', 'Aracı şu an bulunduğun konuma park ettiysen işaretleyebilirsin.', [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Burayı işaretle', onPress: setHere }]);
-    const d = me ? Math.round(hav(me, park) * 1000) : null;
-    AlertX.alert('Aracın burada', `${park.when}${d != null ? ` · sana ${d >= 1000 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} uzakta` : ''}`, [
-      { text: 'Kaldır', style: 'destructive', onPress: onParkOff },
-      { text: 'Buraya taşı', onPress: setHere },
-      { text: 'Haritada göster', onPress: () => setCmd({ js: `map.setView([${park.latitude},${park.longitude}],17)`, k: Math.random() }) },
-      { text: 'Kapat', style: 'cancel' },
-      { text: 'Yol tarifi', onPress: () => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${park.latitude},${park.longitude}&travelmode=walking`).catch(() => {}) },
-    ]);
-  };
+  const [parkPop, setParkPop] = useState(null), pbRef = useRef(null);
+  const openParks = () => pbRef.current && pbRef.current.measureInWindow((x, y, w, h) => setParkPop({ x, y, w, h }));
+  const mapParks = parks.filter((x) => x.p).map((x) => ({ la: x.p.latitude, lo: x.p.longitude, c: x.color, n: parks.length > 1 ? String(x.short).replace(/[<>&"'`$\\]/g, '') : '' }));
   const [seen, setSeen] = useState(false);
   const [mode, setMode] = useState('cells');
   useBack(active && mode !== 'cells', () => setMode('cells'));
@@ -1948,7 +2000,7 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
   useEffect(() => { if (active) setSeen(false); }, [active]); // sekmeye her dönüşte ilk konumda bölge kontrolü ve haritayı konuma getirme eskisi gibi çalışsın
   return (
     <View style={s.map}>
-      <LeafletMap style={s.map} active={active} meIcon={{ k: prefs.meIcon || 'dot', svg: meSvg(prefs.meIcon || 'dot', C.accent, profile && profile.car && profile.car.vtype) }} park={mode === 'cells' ? park : null} cmd={cmd} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
+      <LeafletMap style={s.map} active={active} meIcon={{ k: prefs.meIcon || 'dot', svg: meSvg(prefs.meIcon || 'dot', C.accent, profile && profile.car && profile.car.vtype) }} parks={mode === 'cells' ? mapParks : EMPTY} cmd={cmd} route={mode === 'cells' && on ? route : EMPTY} cells={mode === 'cells' ? cells : EMPTY} me={me} follow={on || !seen} grid={mode === 'cells'} sat={sat} people={mode === 'stories' ? people : EMPTY} onPerson={setPerson} />
       {mode === 'photos' && <PhotosView regions={regions} cur={region} openAdd={openAdd} addHere={addHere} delMedia={delMedia} />}
       <View style={s.seg}>
         {[['cells', 'Bölgelerim'], ['photos', 'Fotoğraflarım'], ['stories', 'Hikayeler']].map(([k, l]) => (
@@ -1979,7 +2031,8 @@ function MapTabInner({ active, route, cells, on, region, regions, name, profile,
       {person && <PersonSheet u={person} me={profile} onClose={() => setPerson(null)} />}
       {myst && <MyStories me={profile} onClose={() => setMyst(false)} onAdd={() => { setMyst(false); setComposer(true); }} />}
       {composer && <StoryComposer me={profile} pos={me} onClose={() => setComposer(false)} />}
-      {mode === 'cells' && <TouchableOpacity style={s.parkBtn} onPress={openPark}><Ionicons name="car" size={22} color={park ? '#0A84FF' : C.dim} /></TouchableOpacity>}
+      {mode === 'cells' && <View ref={pbRef} collapsable={false} style={s.parkBtn}><TouchableOpacity style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }} onPress={openParks}><Ionicons name="car" size={22} color={parks.some((x) => x.p) ? '#0A84FF' : C.dim} /></TouchableOpacity></View>}
+      {parkPop && <ParkPanel a={parkPop} items={parks} me={me} onClose={() => setParkPop(null)} onShow={(p) => { setParkPop(null); setCmd({ js: `map.setView([${p.latitude},${p.longitude}],17)`, k: Math.random() }); }} onSet={(vid) => { setParkPop(null); if (me) onParkSet(vid, me); else AlertX.alert('Konum bulunamadı', 'Konum izni verip biraz bekle.'); }} onOff={(it) => { setParkPop(null); onParkOff(it); }} />}
       {mode !== 'photos' && <TouchableOpacity style={s.locBtn} onPress={goMe}><Ionicons name="locate" size={22} color={C.text} /></TouchableOpacity>}
       {mode !== 'photos' && <TouchableOpacity style={s.satBtn} onPress={() => setSat(!sat)}><Ionicons name={sat ? 'map' : 'earth'} size={22} color={C.text} /></TouchableOpacity>}
       {region && mode !== 'photos' && mode !== 'stories' && (
@@ -4791,7 +4844,7 @@ function AppInner({ ready }) {
   const [tab, setTab] = useState('drive');
   const [profile, setProfile] = useState(undefined);
   const [social, setSocial] = useState({ friends: [], incoming: 0 });
-  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState(null), [parkMan, setParkMan] = useState(null), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0), [undo, setUndo] = useState(null), [askVeh, setAskVeh] = useState(null), [careAll, setCareAll] = useState(null), [careOpen, setCareOpen] = useState(null);
+  const [shareTrip, setShareTrip] = useState(null), [detailOpen, setDetailOpen] = useState(false), [profEdit, setProfEdit] = useState(false), [parkOff, setParkOff] = useState([]), [parkMan, setParkMan] = useState({}), [tagAsk, setTagAsk] = useState(null), [moved, setMoved] = useState(0), [undo, setUndo] = useState(null), [askVeh, setAskVeh] = useState(null), [careAll, setCareAll] = useState(null), [careOpen, setCareOpen] = useState(null);
   const [docsBy, setDocsBy] = useState({});
   const [rem, setRem] = useState({ start: 30, freq: 1, hour: 9 });
   const vLoaded = useRef(false), vidRef = useRef('v0');
@@ -5164,8 +5217,8 @@ function AppInner({ ready }) {
     return () => sub.remove();
   }, []);
   useEffect(() => { const sub = AppState.addEventListener('change', (x) => { if (x === 'active') { notifyUpdate(); if (driving) reflectDrive(); pollAuto(); importAuto(); if (ND && askRef.current.auto) ND.setEnabled(true, askRef.current.vid).catch(() => {}); } else persistDrive(true); }); return () => sub.remove(); }, []);
-  useEffect(() => { AsyncStorage.getItem('@apexdrive_parkman').then((v) => v && setParkMan(JSON.parse(v))).catch(() => {}); }, []);
-  useEffect(() => { AsyncStorage.getItem('@apexdrive_parkoff').then((v) => v && setParkOff(v)).catch(() => {}); }, []);
+  useEffect(() => { AsyncStorage.getItem('@apexdrive_parkmans').then((v) => v && setParkMan(JSON.parse(v))).catch(() => {}); AsyncStorage.removeItem('@apexdrive_parkman').catch(() => {}); }, []);
+  useEffect(() => { AsyncStorage.getItem('@apexdrive_parkoff').then((v) => { if (v) setParkOff(v.startsWith('[') ? JSON.parse(v) : [v]); }).catch(() => {}); }, []);
   useEffect(() => { AsyncStorage.getItem(LKEY).then((v) => v && setLaunches(JSON.parse(v))).catch(() => {}); }, []);
   useEffect(() => { AsyncStorage.getItem(CARE).then((v) => setCareAll(v ? JSON.parse(v) : {})).catch(() => setCareAll({})); }, []);
   const saveCare = (vid, nd) => setCareAll((p) => { if (p === null) return p; const n = { ...p, [vid]: nd }; AsyncStorage.setItem(CARE, JSON.stringify(n)).catch(() => {}); return n; });
@@ -5259,9 +5312,13 @@ function AppInner({ ready }) {
     } }]);
   };
   const covered = tab === 'profile' && !!profile.cover && !detailOpen;
-  const lastT = vTrips.reduce((a, t) => (!a || t.start > a.start ? t : a), null), pEnd = lastT && lastT.route && lastT.route.length ? lastT.route[lastT.route.length - 1] : null;
-  const autoPark = pEnd && !on && parkOff !== lastT.id ? { latitude: pEnd.latitude, longitude: pEnd.longitude, id: lastT.id, t: lastT.start + lastT.duration * 1000 } : null;
-  const p0 = !on && parkMan && (!autoPark || parkMan.t > autoPark.t) ? { ...parkMan, id: 'man', manual: true } : autoPark, park = p0 ? { ...p0, when: fmtDate(p0.t) } : null;
+  const PCOL = ['#0A84FF', '#FF9500', '#BF5AF2', '#34C759', '#FF453A', '#FFD60A'];
+  const parks = vehicles.map((v, i) => {
+    const moving = on && v.id === activeV, lt = tripsOf(trips, v.id).reduce((a, t) => (!a || t.start > a.start ? t : a), null), pe = lt && lt.route && lt.route.length ? lt.route[lt.route.length - 1] : null;
+    const auto = pe && !parkOff.includes(lt.id) ? { latitude: pe.latitude, longitude: pe.longitude, id: lt.id, t: lt.start + lt.duration * 1000 } : null, man = parkMan[v.id];
+    const p0 = !moving && man && (!auto || man.t > auto.t) ? { ...man, id: 'man', manual: true } : moving ? null : auto;
+    return { vid: v.id, name: `${v.brand} ${carName(v)}`, short: carName(v), color: PCOL[i % PCOL.length], moving, p: p0 ? { ...p0, when: fmtDate(p0.t) } : null };
+  });
   const TABS = [['drive', 'speedometer', 'Sürüş'], ['map', 'map', 'Harita'], ['board', 'trophy', 'Sıralama'], ['vehicle', 'car-sport', 'Garajım'], ['profile', 'person', 'Profil']];
   return (
     <SafeAreaProvider>
@@ -5280,7 +5337,7 @@ function AppInner({ ready }) {
         </View>
         <View style={{ flex: 1 }}>
           {tab === 'drive' && <Drive on={on} live={live} onStart={start} onStop={stop} auto={prefs.auto} onAuto={toggleAuto} ask={prefs.autoAsk !== false} onAsk={(v) => setPrefs({ ...prefs, autoAsk: v })} />}
-          {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} park={park} onParkOff={() => { if (park.manual) { setParkMan(null); AsyncStorage.removeItem('@apexdrive_parkman').catch(() => {}); } else { setParkOff(park.id); AsyncStorage.setItem('@apexdrive_parkoff', park.id).catch(() => {}); } }} onParkSet={(p) => { const v = { latitude: p.latitude, longitude: p.longitude, t: Date.now() }; setParkMan(v); AsyncStorage.setItem('@apexdrive_parkman', JSON.stringify(v)).catch(() => {}); }} /></View>}
+          {(mapOn || tab === 'map') && <View style={tab === 'map' ? { flex: 1 } : { display: 'none' }}><MapTab active={tab === 'map'} route={route} cells={cells} on={on} region={cur} regions={regions} name={profile.username} totalKm={allKm} prefs={prefs} setPrefs={setPrefs} profile={profile} openAdd={(k) => setAddMedia({ key: k })} addHere={(k, nm) => pickMedia(k, nm)} delMedia={delMedia} onPan={(la, lo) => checkRef.current(la, lo)} parks={parks} onParkOff={(it) => { if (it.p.manual) setParkMan((prev) => { const n = { ...prev }; delete n[it.vid]; AsyncStorage.setItem('@apexdrive_parkmans', JSON.stringify(n)).catch(() => {}); return n; }); else setParkOff((prev) => { const n = [...prev.slice(-40), it.p.id]; AsyncStorage.setItem('@apexdrive_parkoff', JSON.stringify(n)).catch(() => {}); return n; }); }} onParkSet={(vid, p) => setParkMan((prev) => { const n = { ...prev, [vid]: { latitude: p.latitude, longitude: p.longitude, t: Date.now() } }; AsyncStorage.setItem('@apexdrive_parkmans', JSON.stringify(n)).catch(() => {}); return n; })} /></View>}
           {tab === 'board' && <Board me={profile} friends={social.friends} />}
           {tab === 'vehicle' && <GarageTab vehicles={vehicles} activeV={activeV} trips={trips} careAll={careAll} saveCare={saveCare} docsBy={docsBy} setDocsBy={setDocsBy} rem={rem} setRem={setRem} onSelect={selectVehicle} onAdd={addVehicle} onEdit={editVehicle} onRemove={removeVehicle} openCare={(vid, tab) => setCareOpen({ vid, tab })} />}
           {tab === 'profile' && <Profile me={profile} launches={launches.filter((r) => (r.veh || 'v0') === activeV)} trips={vTrips} terr={cellStore.length} onUpdate={updateTrip} onAvatar={pickAvatar} onCover={pickCover} onDelete={del} onMove={moveTrips} onDetail={setDetailOpen} editing={profEdit} onEditClose={() => setProfEdit(false)} />}
