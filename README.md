@@ -50,5 +50,3 @@
 ​👥 6. Kulüpler & Topluluk
 
 ​• Marka/Model Kulüpleri: Araç markası, modeli veya şehre özel kulüpler oluşturun ya da var olan kulüplere katılın.
-
-• ​Topluluk Sohbeti: Kulüp içi mesajlaşma, araç fotoğrafları ve medya paylaşımı.
