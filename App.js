@@ -1919,7 +1919,7 @@ function ParkPanel({ a, items, me, onClose, onShow, onSet, onOff }) {
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
         <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={{ position: 'absolute', right: Math.max(12, SW - a.x - a.w), bottom: Math.max(12, SH - a.y + 8), width: Math.min(232, SW - 24), maxHeight: SH * 0.6, backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, overflow: 'hidden', elevation: 8 }}>
+        <View style={{ position: 'absolute', right: Math.max(12, SW - a.x - a.w), bottom: Math.max(12, SH - a.y - 30), width: Math.min(232, SW - 24), maxHeight: SH * 0.28, backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, overflow: 'hidden', elevation: 8 }}>
           <ScrollView>
             {items.map((it, i) => {
               const dm = me && it.p ? Math.round(hav(me, it.p) * 1000) : null;
@@ -2539,8 +2539,10 @@ function DocsSheet({ docs, setDocs, rem, setRem, onClose }) {
                     <Text style={[s.itemTitle, { flex: 1 }]}>{label}</Text>
                     {left != null && <Text style={{ color: col, fontWeight: '700' }}>{left < 0 ? `${-left} gün geçti` : left === 0 ? 'Bugün bitiyor' : `${left} gün kaldı`}</Text>}
                   </View>
-                  <TextInput style={[s.input, { marginTop: 12 }]} value={docs['st_' + k] || ''} onChangeText={(v) => setStart(k, fmtD(v))} placeholder="Başlangıç tarihi (GG.AA.YYYY)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
-                  <TextInput style={[s.input, { marginTop: 10 }]} value={docs['amt_' + k] || ''} onChangeText={(v) => setDocs({ ...docs, ['amt_' + k]: v })} placeholder="Tutar (₺, isteğe bağlı)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                    <TextInput style={[s.input, { flex: 1, marginTop: 0 }]} value={docs['st_' + k] || ''} onChangeText={(v) => setStart(k, fmtD(v))} placeholder="Tarih GG.AA.YYYY" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
+                    <TextInput style={[s.input, { width: 110, marginTop: 0 }]} value={docs['amt_' + k] || ''} onChangeText={(v) => setDocs({ ...docs, ['amt_' + k]: v })} placeholder="Tutar ₺" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
+                  </View>
                   <Chips opts={[['1 yıl', 1], ['2 yıl', 2], ['3 yıl', 3]]} val={docs['yr_' + k] || DEFY[k]} onPick={(y) => setYears(k, y)} />
                   {!!docs[k] && <Text style={[s.itemSub, { marginTop: 10 }]}>Bitiş: <Text style={{ color: C.text, fontWeight: '700' }}>{docs[k]}</Text></Text>}
                 </View>
