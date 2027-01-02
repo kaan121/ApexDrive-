@@ -23,6 +23,7 @@ import * as Location from 'expo-location';
 import { requireNativeModule } from 'expo';
 import * as TaskManager from 'expo-task-manager';
 import * as ImagePicker from 'expo-image-picker';
+import TextRecognition from '@react-native-ml-kit/text-recognition';
 import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 import { WebView } from 'react-native-webview';
@@ -961,6 +962,37 @@ const mStatus = (m, odo) => {
   const soon = (kmLeft != null && kmLeft <= 1000) || (daysLeft != null && daysLeft <= 30);
   return { kmLeft, daysLeft, col: bad ? '#FF453A' : soon ? C.warn : '#34C759' };
 };
+// ---- Fiş okuma (telefonda, internetsiz) ----
+const PRICE = /(\d{1,3}(?:\.\d{3})+|\d+)\s?[.,]\s?(\d{2})\s*(?:TL|₺)?\s*\*?$/i;
+const priceOf = (x) => { const m = PRICE.exec(x); return m ? +`${m[1].replace(/\./g, '')}.${m[2]}` : null; };
+function parseReceipt(blocks) {
+  // aynı hizadaki parçalar (ürün adı solda, fiyatı sağda) tek satır yapılır
+  const rows = [];
+  blocks.flatMap((b) => b.lines).filter((l) => l.frame).map((l) => ({ t: l.text, x: l.frame.left, y: l.frame.top + l.frame.height / 2, h: l.frame.height }))
+    .sort((a, b) => a.y - b.y).forEach((l) => {
+      const r = rows[rows.length - 1];
+      if (r && Math.abs(l.y - r.y) < l.h * 0.6) r.p.push(l); else rows.push({ y: l.y, p: [l] });
+    });
+  const lines = rows.map((r) => r.p.sort((a, b) => a.x - b.x).map((p) => p.t).join(' ').trim());
+  const up = lines.map((l) => l.toLocaleUpperCase('tr'));
+  const all = up.join('\n');
+  const date = /\b(\d{2})[./-](\d{2})[./-](20\d{2})\b/.exec(all);
+  const liters = /(\d{1,3}[.,]\d{1,3})\s*(?:LT|L[İI]TRE|L)(?![A-ZÇĞİÖŞÜ])/.exec(all);
+  const isTotal = (l) => /TOPLAM|TUTAR/.test(l) && !/TOPKDV|TOPLAM KDV|KDV TOPLAM|ARA ?TOPLAM/.test(l);
+  const totals = lines.filter((_, i) => isTotal(up[i])).map(priceOf).filter((x) => x != null);
+  const end = up.findIndex((l) => /TOPLAM|TOPKDV/.test(l));
+  const items = lines.slice(0, end < 0 ? lines.length : end)
+    .filter((l, i) => priceOf(l) != null && !/KDV|TAR[İI]H|SAAT|F[İI][ŞS]|NAK[İI]T|KRED[İI]|KART|PARA ÜSTÜ|TUTAR|(?:LT|L|AD|ADET)\s*[X×*]\s*\d/.test(up[i]))
+    .map((l) => ({ n: l.replace(PRICE, '').replace(/%\s?\d+/g, '').replace(/\*/g, '').trim(), a: priceOf(l) }))
+    .filter((x) => /[A-Za-zÇĞİÖŞÜçğıöşü]{2}/.test(x.n));
+  const cat = /OTOPARK/.test(all) ? 'Otopark' : /YIKAMA/.test(all) ? 'Yıkama' : /LAST[İI]K/.test(all) ? 'Lastik' : /OTOYOL|HGS|OGS|KÖPRÜ/.test(all) ? 'Otoyol' : /CEZA/.test(all) ? 'Ceza' : 'Diğer';
+  return {
+    date: date ? `${date[1]}.${date[2]}.${date[3]}` : '', total: totals.length ? String(Math.max(...totals)) : '',
+    liters: liters ? liters[1].replace(',', '.') : '', shop: lines.find((l) => /[A-Za-zÇĞİÖŞÜçğıöşü]{3}/.test(l)) || '', cat, items,
+  };
+}
+const itemsText = (items) => (items || []).map((x) => (x.a != null ? `${x.n} ${x.a.toFixed(2).replace('.', ',')}` : x.n)).join('\n');
+const textItems = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const a = priceOf(l); return a == null ? { n: l } : { n: l.replace(PRICE, '').trim(), a }; });
 function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose }) {
   const [form, setForm] = useState(null), [view, setView] = useState(null), kb = useKbd();
   const d = (all && all[vid]) || { odo: null, maint: [], fuel: [] };
@@ -976,6 +1008,19 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
     } catch { AlertX.alert('Fotoğraf eklenemedi', 'Galeri iznini kontrol et.'); }
   };
   const delPhoto = (e, u) => { save({ ...d, exp: (d.exp || []).map((x) => (x.id === e.id ? { ...x, photos: (x.photos || []).filter((p) => p !== u) } : x)) }); FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {}); };
+  const scan = async (camera) => {
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return AlertX.alert('Kamera izni gerekli', 'Telefon ayarlarından kamera iznini aç.');
+      const r = await ImagePicker[camera ? 'launchCameraAsync' : 'launchImageLibraryAsync']({ mediaTypes: ['images'], quality: 1 });
+      if (r.canceled) return;
+      const x = parseReceipt((await TextRecognition.recognize(r.assets[0].uri)).blocks);
+      setForm((f) => f && (f.t === 'fuel'
+        ? { ...f, liters: x.liters || f.liters, price: x.total || f.price, date: x.date || f.date, items: itemsText(x.items) }
+        : { ...f, amount: x.total || f.amount, date: x.date || f.date, cat: x.cat, note: x.shop.slice(0, 80), items: itemsText(x.items) }));
+      AlertX.alert('Fiş okundu', 'Kaydetmeden önce bilgileri kontrol et. Boş kalanları elle doldur.');
+    } catch { AlertX.alert('Fiş okunamadı', 'Fişi düz ve net çekip tekrar dene.'); }
+  };
+  const askScan = () => AlertX.alert('Fiş tara', 'Fişi düz ve net çek.', [{ text: 'Kamera', onPress: () => scan(true) }, { text: 'Galeri', onPress: () => scan(false) }, { text: 'Vazgeç', style: 'cancel' }]);
   const submit = () => {
     const f = form;
     if (f.t === 'exp') {
@@ -983,7 +1028,7 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
       if (!amount || amount <= 0) return AlertX.alert('Eksik bilgi', 'Tutarı yaz.');
       if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
       if (f.date) ld.setHours(12, 0, 0, 0);
-      const rec = { id: f.id || 'e' + Date.now(), t: ld.getTime(), cat: f.cat, amount, note: f.note.trim() };
+      const rec = { id: f.id || 'e' + Date.now(), t: ld.getTime(), cat: f.cat, amount, note: f.note.trim(), items: textItems(f.items) };
       save({ ...d, exp: f.id ? (d.exp || []).map((x) => (x.id === f.id ? { ...x, ...rec } : x)) : [...(d.exp || []), rec] });
     } else if (f.t === 'cfg') {
       const x = toNum(f.v);
@@ -991,9 +1036,12 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
       const ref = { cons: dflt && dflt.cons, tank: dflt && dflt.tank, price: autoP }[f.k];
       save({ ...d, cfg: { ...(d.cfg || {}), [f.k]: x == null || x === ref ? null : x } });
     } else {
-      const liters = toNum(f.liters), price = toNum(f.price) || 0, km = toNum(f.km) ?? odoNow;
+      const liters = toNum(f.liters), price = toNum(f.price) || 0, ld = f.date ? parseDate(f.date) : new Date();
+      if (!ld) return AlertX.alert('Geçersiz tarih', 'Tarihi GG.AA.YYYY olarak yaz.');
+      const past = !!f.date && f.date !== fmtOut(new Date()), km = toNum(f.km) ?? (past ? null : odoNow); // eski fişe bugünkü km yazılmaz
+      if (past) ld.setHours(12, 0, 0, 0);
       if (!liters || liters <= 0) return AlertX.alert('Eksik bilgi', 'Kaç litre aldığını yaz.');
-      save({ ...d, fuel: [...d.fuel, { id: 'f' + Date.now(), t: Date.now(), liters, price, km, full: !!f.full }] });
+      save({ ...d, fuel: [...d.fuel, { id: 'f' + Date.now(), t: past ? ld.getTime() : Date.now(), liters, price, km, full: !!f.full, items: textItems(f.items) }] });
     }
     setForm(null);
   };
@@ -1036,6 +1084,7 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
                   <View style={{ flex: 1 }}>
                     <Text style={s.itemTitle}>{f.liters.toFixed(1)} L · {fmtMoney(f.price)}</Text>
                     <Text style={s.itemSub}>{fmtDate(f.t)}{f.km != null ? ` · ${Math.round(f.km).toLocaleString('tr-TR')} km` : ''}{f.full ? ' · dolu depo' : ''}</Text>
+                    {!!f.items?.length && <Text style={s.itemSub}>{itemsText(f.items)}</Text>}
                   </View>
                   <TouchableOpacity onPress={() => del('fuel', f.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
                 </View>
@@ -1054,8 +1103,9 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
                         <View style={{ flex: 1 }}>
                           <Text style={s.itemTitle}>{e.cat} · {fmtMoney(e.amount)}</Text>
                           <Text style={s.itemSub}>{fmtOut(new Date(e.t))}{e.note ? ` · ${e.note}` : ''}</Text>
+                          {!!e.items?.length && <Text style={s.itemSub}>{itemsText(e.items)}</Text>}
                         </View>
-                        <TouchableOpacity onPress={() => setForm({ t: 'exp', id: e.id, cat: e.cat, amount: String(e.amount), note: e.note || '', date: fmtOut(new Date(e.t)) })} style={{ padding: 8 }}><Ionicons name="create-outline" size={20} color={C.dim} /></TouchableOpacity>
+                        <TouchableOpacity onPress={() => setForm({ t: 'exp', id: e.id, cat: e.cat, amount: String(e.amount), note: e.note || '', date: fmtOut(new Date(e.t)), items: itemsText(e.items) })} style={{ padding: 8 }}><Ionicons name="create-outline" size={20} color={C.dim} /></TouchableOpacity>
                         <TouchableOpacity onPress={() => del('exp', e.id)} style={{ padding: 8 }}><Ionicons name="trash-outline" size={20} color={C.dim} /></TouchableOpacity>
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
@@ -1085,6 +1135,7 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
               <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '90%' }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={s.sec}>{form.t === 'cfg' ? { cons: 'Ortalama tüketim', tank: 'Depo hacmi', price: 'Litre fiyatı' }[form.k] : form.t === 'exp' ? (form.id ? 'Masrafı düzenle' : 'Masraf ekle') : 'Yakıt ekle'}</Text><TouchableOpacity onPress={() => setForm(null)}><Ionicons name="close" size={26} color={C.text} /></TouchableOpacity></View>
                 <ScrollView keyboardShouldPersistTaps="handled">
+                  {form.t !== 'cfg' && <TouchableOpacity style={[s.fpill, { alignSelf: 'flex-start', marginBottom: 10 }]} onPress={askScan}><Ionicons name="scan-outline" size={16} color={C.text} /><Text style={s.navText}>Fiş tara</Text></TouchableOpacity>}
                   {form.t === 'exp' && (
                     <View>
                       <View style={{ flexDirection: 'row' }}><DropFilter label={form.cat} options={EXP_CATS.map((c) => [c, c])} value={form.cat} onPick={(v) => set('cat', v)} /></View>
@@ -1099,9 +1150,11 @@ function CareScreen({ vehicle, vid, driven, odoNow, all, onSave, tab, onClose })
                       <TextInput style={[s.input, { marginTop: 4 }]} value={form.liters} onChangeText={(v) => set('liters', v)} placeholder="Litre" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.price} onChangeText={(v) => set('price', v)} placeholder="Toplam tutar (₺)" placeholderTextColor={C.dim} keyboardType="decimal-pad" />
                       <TextInput style={[s.input, { marginTop: 10 }]} value={form.km} onChangeText={(v) => set('km', v.replace(/\D/g, ''))} placeholder={`Kilometre (boşsa ${odoNow != null ? Math.round(odoNow) : '—'})`} placeholderTextColor={C.dim} keyboardType="number-pad" />
+                      <TextInput style={[s.input, { marginTop: 10 }]} value={form.date || ''} onChangeText={(v) => set('date', fmtD(v))} placeholder="Tarih (GG.AA.YYYY, boşsa bugün)" placeholderTextColor={C.dim} keyboardType="number-pad" maxLength={10} />
                       <Chips opts={[['Dolu depo', true], ['Kısmi', false]]} val={form.full} onPick={(v) => set('full', v)} />
                     </View>
                   )}
+                  {form.t !== 'cfg' && !!form.items && <TextInput style={[s.input, { marginTop: 10 }]} value={form.items} onChangeText={(v) => set('items', v)} placeholder="Alınanlar" placeholderTextColor={C.dim} multiline />}
                   <TouchableOpacity style={s.btn} onPress={submit}><Text style={s.btnText}>Kaydet</Text></TouchableOpacity>
                 </ScrollView>
               </View>
